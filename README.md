@@ -69,7 +69,22 @@ The installer uses the embedded Python from the upstream release zip if `python-
 
 ## Models
 
-All paths are relative to the Sammie folder.
+All paths are relative to the Sammie folder, or to any folder listed in `model_paths.yaml` (see below).
+
+### Model folders (panda.4)
+
+Models don't have to live in `checkpoints/`. Copy `model_paths.yaml.example` to `model_paths.yaml` next to `sammie_main.py` and list other folders, the same way ComfyUI's `extra_model_paths.yaml` works. No symlinks are needed:
+
+```yaml
+studio_share:
+    base_path: /aistore/models/sammie-roto2   # laid out like checkpoints/
+    is_default: true                          # missing files are downloaded here
+    ltx_alpha: /fast_nvme/models/ltx_alpha    # optional: one model folder elsewhere
+```
+
+Each folder has the same layout as `checkpoints/`. Every file is looked up in the listed folders in order, then in `checkpoints/`. A model can be split between folders, for example the LTX transformer on a share and its VAEs on the local disk. Models that load from a folder (SAM3, VideoMaMa, MiniMax-Remover, CorridorKey) use the first folder that has all of their files. Missing files are downloaded into the folder marked `is_default: true` (into `checkpoints/` if none is marked). Paths may be absolute, relative to the Sammie folder, or use `~` and `$VARIABLES`. Set `SAMMIE_MODEL_PATHS` to keep the file somewhere else. **Settings → Models** shows the search order and opens the file.
+
+This lets several machines, including air-gapped ones, share one central model store, and the Sammie folder no longer has to carry tens of GB of weights.
 
 ### Upstream models
 

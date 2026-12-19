@@ -1,0 +1,27 @@
+# Sammie-Roto model locations. Copy this file to model_paths.yaml (next to sammie_main.py)
+# and edit it. Like ComfyUI's extra_model_paths.yaml, but no symlinks are needed.
+#
+# Each entry is a folder laid out like Sammie's checkpoints/ folder:
+#     <base_path>/sam2.1_hiera_large.pt
+#     <base_path>/ltx_alpha/ltx-2.5-video-vae-bf16.safetensors
+#     <base_path>/corridorkey/weights/corridorkey_v2.safetensors   ...
+#
+# Files are looked up in the entries in order, then in checkpoints/. Each file is found on its
+# own, so a model can be split between folders (for example LTX's big transformer on the share
+# and its VAEs locally); models loaded from a folder (SAM3, VideoMaMa, MiniMax, CorridorKey)
+# use the first folder that has all of their files.
+#
+# Missing files are downloaded into the entry with is_default: true (checkpoints/ if none).
+# base_path may be absolute, relative to the Sammie folder, or use ~ and $VARIABLES.
+# Any other key sends one model folder elsewhere (absolute, or relative to base_path).
+# Set the SAMMIE_MODEL_PATHS environment variable to use a config file somewhere else.
+
+# Everything below is commented out, so this file changes nothing until you edit it.
+
+# studio_share:
+#     base_path: /aistore/models/sammie-roto2
+#     is_default: true
+#     ltx_alpha: /fast_nvme/models/ltx_alpha
+
+# local_disk:
+#     base_path: ~/sammie_models

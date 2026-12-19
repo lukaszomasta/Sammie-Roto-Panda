@@ -9,7 +9,8 @@ chosen by a hint matte: Sammie passes its tracked SAM masks as a full per-frame 
 (see CorridorKeyManager in matting.py).
 
 The code (Corridor Key Licence) is not part of this repository; it is expected as a
-checkout in CODE_DIR. Weights live in checkpoints/corridorkey/ in the upstream layout.
+checkout in CODE_DIR. Weights live in checkpoints/corridorkey/ (or corridorkey/ in a folder listed
+in model_paths.yaml) in the upstream layout.
 Runs fully offline. The upstream runtime is driven unchanged; only its ffmpeg video
 writer is swapped for one that hands the frames back to Sammie.
 """
@@ -23,7 +24,6 @@ import numpy as np
 import torch
 
 CODE_DIR = "CorridorKey2.0"
-CK_DIR = os.path.join("checkpoints", "corridorkey")
 WEIGHTS = os.path.join("weights", "corridorkey_v2.safetensors")
 STATS = os.path.join("weights", "foundation_stats.safetensors")
 RVM = os.path.join("vfms", "rvm", "pretrain_rvm_small16_256_204031069.npz")
@@ -63,8 +63,16 @@ def missing_packages():
     return [] if importlib.util.find_spec("distutils") else ["setuptools"]
 
 
-def missing_files(models_dir=CK_DIR):
-    return [f for f in REQUIRED if not os.path.exists(os.path.join(models_dir, f))]
+def models_dir():
+    """The CorridorKey folder holding every required file (or where downloads go)."""
+    from sammie import model_paths
+
+    return model_paths.find_dir("corridorkey", REQUIRED)
+
+
+def missing_files(root=None):
+    root = root or models_dir()
+    return [f for f in REQUIRED if not os.path.exists(os.path.join(root, f))]
 
 
 def despill(fg, strength):
@@ -96,7 +104,7 @@ class _FrameSink:
 
 
 class CorridorKeyPipeline:
-    def __init__(self, device, models_dir=CK_DIR):
+    def __init__(self, device, root=None):
         _add_code_path()
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
@@ -104,7 +112,7 @@ class CorridorKeyPipeline:
 
         if torch.device(device).type != "cuda":
             raise RuntimeError("CorridorKey needs an NVIDIA GPU (CUDA).")
-        root = Path(models_dir).resolve()
+        root = Path(root or models_dir()).resolve()
         self.runtime = runtime
         self.paths = runtime.RuntimePaths(
             package_root=Path(CODE_DIR).resolve(),

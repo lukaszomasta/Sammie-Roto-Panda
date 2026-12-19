@@ -7,7 +7,8 @@ steers it at the selected subject by premultiplying the grown + feathered SAM2 m
 onto black before inference (see LTXAlphaManager in matting.py).
 
 Fully offline: the empty text prompt is pre-encoded into EMBED_CACHE, so the Gemma 4
-text encoder is never loaded or shipped. Weights live in checkpoints/ltx_alpha/.
+text encoder is never loaded or shipped. Weights live in checkpoints/ltx_alpha/ (or ltx_alpha/
+in any folder listed in model_paths.yaml; each file is looked up on its own).
 """
 
 import contextlib
@@ -19,7 +20,8 @@ import av
 import numpy as np
 import torch
 
-LTX_DIR = os.path.join("checkpoints", "ltx_alpha")
+LTX_SUBDIR = "ltx_alpha"  # under checkpoints/ or any model_paths.yaml folder
+LTX_DIR = os.path.join("checkpoints", LTX_SUBDIR)  # the local default, used by tools/
 TRANSFORMER = "ltx-2.5-22b-distilled-transformer-bf16.safetensors"
 VIDEO_VAE = "ltx-2.5-video-vae-bf16.safetensors"
 AUDIO_VAE = "ltx-2.5-audio-vae-bf16.safetensors"
@@ -40,8 +42,24 @@ _FULL_GPU_VRAM = 30 * 2**30
 _RAM_HEADROOM = 16 * 2**30
 
 
-def has_fused(models_dir=LTX_DIR, fp8=True):
-    return os.path.exists(os.path.join(models_dir, FUSED_FP8 if fp8 else FUSED_BF16))
+def model_file(name, models_dir=None):
+    """A model file: in models_dir when given, otherwise looked up through model_paths."""
+    if models_dir:
+        return os.path.join(models_dir, name)
+    from sammie import model_paths
+
+    return model_paths.find(f"{LTX_SUBDIR}/{name}")
+
+
+def download_dir():
+    """Where missing LTX files are downloaded (for messages)."""
+    from sammie import model_paths
+
+    return model_paths.target(LTX_SUBDIR)
+
+
+def has_fused(models_dir=None, fp8=True):
+    return os.path.exists(model_file(FUSED_FP8 if fp8 else FUSED_BF16, models_dir))
 
 
 def fp8_supported(device):
@@ -59,18 +77,18 @@ def missing_code():
     return [m for m in ("ltx_core", "ltx_pipelines") if importlib.util.find_spec(m) is None]
 
 
-def embed_cache_path(models_dir=LTX_DIR):
+def embed_cache_path(models_dir=None):
     """The empty-prompt cache, preferring safetensors over the legacy pickle."""
-    path = os.path.join(models_dir, EMBED_CACHE)
-    legacy = os.path.join(models_dir, LEGACY_EMBED_CACHE)
+    path = model_file(EMBED_CACHE, models_dir)
+    legacy = model_file(LEGACY_EMBED_CACHE, models_dir)
     return legacy if not os.path.exists(path) and os.path.exists(legacy) else path
 
 
-def missing_files(models_dir=LTX_DIR, fp8=True):
+def missing_files(models_dir=None, fp8=True):
     """Files still needed; with fp8=False (non-NVIDIA GPUs) the bf16 fused build is used."""
     fused = FUSED_FP8 if fp8 else FUSED_BF16
     needed = COMMON_FILES + ((fused,) if has_fused(models_dir, fp8) else (TRANSFORMER, LORA))
-    missing = [f for f in needed if not os.path.exists(os.path.join(models_dir, f))]
+    missing = [f for f in needed if not os.path.exists(model_file(f, models_dir))]
     if EMBED_CACHE in missing and os.path.exists(embed_cache_path(models_dir)):
         missing.remove(EMBED_CACHE)
     if TRANSFORMER in missing:
@@ -185,7 +203,7 @@ def _to_alpha(tensors):
 class LTXAlphaPipeline:
     """Loads the Alpha-Gen pipeline once; `run` mattes one 8n+1-frame batch."""
 
-    def __init__(self, device, models_dir=LTX_DIR):
+    def __init__(self, device, models_dir=None):
         from ltx_core.loader import LTXV_LORA_COMFY_RENAMING_MAP, LoraPathStrengthAndSDOps
         from ltx_core.loader.registry import ModelRegistry
         from ltx_core.quantization.fp8_cast import build_policy
@@ -194,7 +212,7 @@ class LTXAlphaPipeline:
         from ltx_pipelines.utils.types import OffloadMode
 
         os.environ.setdefault("PYTORCH_ALLOC_CONF", "expandable_segments:True")
-        path = lambda name: os.path.abspath(os.path.join(models_dir, name))
+        path = lambda name: os.path.abspath(model_file(name, models_dir))
         self.device = torch.device(device)
         self.video_vae_path = path(VIDEO_VAE)
 

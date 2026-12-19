@@ -10,6 +10,7 @@ from tqdm import tqdm
 from PySide6.QtWidgets import QProgressDialog, QApplication
 from PySide6.QtCore import Qt
 from sammie import core
+from sammie import model_paths
 from sammie.settings_manager import get_settings_manager
 from sammie.model_downloader import ensure_models
 
@@ -66,19 +67,19 @@ class RemovalManager:
             return False
 
         # Load the minimax remover models
-        model_path = "./checkpoints/minimax/"
+        weights = "diffusion_pytorch_model.safetensors"
         vae = AutoencoderKLWan.from_pretrained(
-            f"{model_path}/vae",
+            model_paths.find_dir("minimax/vae", [weights]),
             torch_dtype=torch.float16,
             device=device
         )
         transformer = Transformer3DModel.from_pretrained(
-            f"{model_path}/transformer",
+            model_paths.find_dir("minimax/transformer", [weights]),
             torch_dtype=torch.float16,
             device=device
         )
         scheduler = UniPCMultistepScheduler.from_pretrained(
-            f"{model_path}/scheduler"
+            model_paths.find_dir("minimax/scheduler", ["scheduler_config.json"])
         )
 
         self.pipe = Minimax_Remover_Pipeline(

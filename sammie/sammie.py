@@ -19,6 +19,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QProgressDialog, QApplication, QMessageBox
 from sam2.build_sam import build_sam2_video_predictor
 from sammie import core
+from sammie import model_paths
 from sammie.smooth import run_smoothing_model, prepare_smoothing_model
 from sammie.duplicate_frame_handler import replace_similar_matte_frames
 from sammie.settings_manager import get_settings_manager
@@ -74,8 +75,11 @@ class BaseSamManager:
 class Sam3Manager(BaseSamManager):
     BACKEND = "sam3"
 
-    _SAM3_DIR = os.path.join("checkpoints", "sam3")
     _REQUIRED_FILES = ["config.json", "model.safetensors", "merges.txt"]
+
+    @property
+    def _SAM3_DIR(self):
+        return model_paths.find_dir("sam3", self._REQUIRED_FILES)
 
     def __init__(self):
         super().__init__()
@@ -423,15 +427,15 @@ class Sam2Manager(BaseSamManager):
         device = core.DeviceManager.get_device()
         if sam_model == "SAM2 Large":
             print("Loaded SAM2 Large model")
-            checkpoint = "./checkpoints/sam2.1_hiera_large.pt"
+            checkpoint = model_paths.find("sam2.1_hiera_large.pt")
             model_cfg = "./configs/sam2.1/sam2.1_hiera_l.yaml"
         elif sam_model == "SAM2 Base":
             print("Loaded SAM2 Base model")
-            checkpoint = "./checkpoints/sam2.1_hiera_base_plus.pt"
+            checkpoint = model_paths.find("sam2.1_hiera_base_plus.pt")
             model_cfg = "./configs/sam2.1/sam2.1_hiera_b+.yaml"
         elif sam_model == "SAM2 Efficient":
             print("Loaded EfficientTAM 512x512 model")
-            checkpoint = "./checkpoints/efficienttam_s_512x512.pt"
+            checkpoint = model_paths.find("efficienttam_s_512x512.pt")
             model_cfg = "./configs/sam2.1/efficienttam_s_512x512.yaml"
         else:
             raise ValueError(f"Unrecognized SAM2 model name: {sam_model!r}")
@@ -687,7 +691,7 @@ def load_smoothing_model():
     if smoothing_model is None:
         device = core.DeviceManager.get_device()
         try:
-            smoothing_model = prepare_smoothing_model("./checkpoints/1x_binary_mask_smooth.pth", device)
+            smoothing_model = prepare_smoothing_model(model_paths.find("1x_binary_mask_smooth.pth"), device)
         except Exception as e:
             print(f"Warning: Could not load antialiasing model: {e}")
             smoothing_model = None

@@ -22,14 +22,14 @@ from safetensors.torch import save_file
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from sammie.ltx_alpha import AUDIO_VAE, EMBED_CACHE, LTX_DIR, TRANSFORMER, VIDEO_VAE
+from sammie.ltx_alpha import AUDIO_VAE, EMBED_CACHE, TRANSFORMER, VIDEO_VAE, model_file
 
 
 @torch.inference_mode()
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--gemma", required=True, help="gemma4-12b-with-proj-ltx-2.5-bf16.safetensors")
-    p.add_argument("--dir", default=os.path.join(ROOT, LTX_DIR),
+    p.add_argument("--dir", default=os.path.dirname(os.path.abspath(model_file(VIDEO_VAE))),
                    help="folder holding the bf16 transformer and VAEs; the cache is written here")
     p.add_argument("--device", default="cpu")
     args = p.parse_args()

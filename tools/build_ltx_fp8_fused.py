@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from ltx_core.quantization.fp8_cast import _is_fp8_cast_linear  # same matcher the runtime uses
-from sammie.ltx_alpha import FUSED_FP8, LORA, LTX_DIR, TRANSFORMER
+from sammie.ltx_alpha import FUSED_FP8, LORA, TRANSFORMER, model_file
 
 PREFIX = "model.diffusion_model."
 LORA_PREFIX = "diffusion_model."
@@ -39,7 +39,7 @@ FP8_MAX = torch.finfo(torch.float8_e4m3fn).max
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--dir", default=os.path.join(ROOT, LTX_DIR))
+    p.add_argument("--dir", default=os.path.dirname(os.path.abspath(model_file(TRANSFORMER))))
     p.add_argument("--strength", type=float, default=1.0)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = p.parse_args()

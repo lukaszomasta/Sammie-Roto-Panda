@@ -39,3 +39,13 @@ win_wheels/
 # Portable macOS build: Python and its downloaded wheels
 python_mac/
 mac_build/
+
+# Local tooling, not part of Sammie-Roto
+scratch/
+graphify-out/
+CLAUDE.md
+.claude/
+.gitattributes
+
+# Per-machine model locations (see model_paths.yaml.example)
+model_paths.yaml

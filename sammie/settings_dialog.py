@@ -3,9 +3,10 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTabWidget,
     QGroupBox, QLabel, QSpinBox, QDoubleSpinBox, QCheckBox, 
     QComboBox, QSlider, QWidget, QFormLayout, QScrollArea,
-    QDialogButtonBox
+    QDialogButtonBox, QPushButton
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QFontDatabase
 from sammie.settings_manager import SettingsManager
 from sammie.gui_widgets import (
     ColorPickerWidget
@@ -61,6 +62,7 @@ class SettingsDialog(QDialog):
         
         self.tab_widget.addTab(general_scroll, "General")
         self.tab_widget.addTab(defaults_scroll, "Defaults")
+        self.tab_widget.addTab(self._create_models_tab(), "Models")
         
         layout.addWidget(self.tab_widget)
         
@@ -295,6 +297,66 @@ class SettingsDialog(QDialog):
 
         return tab
     
+    def _create_models_tab(self):
+        """Where model files are looked up (model_paths.yaml), with open and reload buttons."""
+        from sammie import model_paths
+
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        group = QGroupBox("Model folders (searched in this order)")
+        group_layout = QVBoxLayout(group)
+
+        self.model_paths_label = QLabel()
+        self.model_paths_label.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.model_paths_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.model_paths_label.setWordWrap(True)
+        group_layout.addWidget(self.model_paths_label)
+
+        help_label = QLabel(
+            f"List extra model folders in {model_paths.CONFIG_NAME} (next to sammie_main.py), like "
+            "ComfyUI's extra_model_paths.yaml. Each folder is laid out like checkpoints/. Files are "
+            "looked up in order; downloads go to the folder marked is_default: true."
+        )
+        help_label.setWordWrap(True)
+        group_layout.addWidget(help_label)
+
+        buttons = QHBoxLayout()
+        open_button = QPushButton(f"Open {model_paths.CONFIG_NAME}")
+        open_button.setToolTip("Creates it from model_paths.yaml.example first if it does not exist")
+        open_button.clicked.connect(self._open_model_paths)
+        reload_button = QPushButton("Reload")
+        reload_button.clicked.connect(self._refresh_model_paths)
+        buttons.addWidget(open_button)
+        buttons.addWidget(reload_button)
+        buttons.addStretch()
+        group_layout.addLayout(buttons)
+
+        layout.addWidget(group)
+        layout.addStretch()
+        self._refresh_model_paths(reload=False)
+        return tab
+
+    def _refresh_model_paths(self, reload=True):
+        from sammie import model_paths
+
+        if reload:
+            model_paths.reload()
+        text = model_paths.describe()
+        if model_paths.config_error():
+            text += f"\n\n{model_paths.CONFIG_NAME} was ignored:\n{model_paths.config_error()}"
+        self.model_paths_label.setText(text)
+
+    def _open_model_paths(self):
+        import os
+        import shutil
+        from sammie import model_paths
+
+        path = model_paths.config_path()
+        example = os.path.join(model_paths.ROOT, "model_paths.yaml.example")
+        if not os.path.exists(path) and os.path.exists(example):
+            shutil.copyfile(example, path)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
     def _load_current_values(self):
         """Load current settings values into the dialog"""
         app_settings = self.settings_mgr.app_settings

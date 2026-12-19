@@ -11,6 +11,7 @@ from sammie.model_downloader import ensure_models, ensure_local_model, MODEL_GRO
 from sammie.settings_manager import get_settings_manager
 from tqdm import tqdm
 from sammie import core
+from sammie import model_paths
 
 
 # ---------------------------------------------------------------------------
@@ -292,11 +293,11 @@ class MatAnyManager(MattingManager):
         combined = settings_mgr.get_session_setting("matany_combined", False)
 
         if matting_model == "MatAnyone2":
-            checkpoint = "./checkpoints/matanyone2.pth"
+            checkpoint = model_paths.find("matanyone2.pth")
             if not ensure_models("matanyone2", parent=parent_window):
                 return False  # user cancelled or download failed
         else:
-            checkpoint = "./checkpoints/matanyone.pth"
+            checkpoint = model_paths.find("matanyone.pth")
             if not ensure_models("matanyone", parent=parent_window):
                 return False  # user cancelled or download failed
 
@@ -874,8 +875,8 @@ class VideoMaMaManager(MattingManager):
 
         try:
             self.pipeline = VideoInferencePipeline(
-                base_model_path=os.path.join("checkpoints", "videomama"),
-                unet_checkpoint_path=os.path.join("checkpoints", "videomama", "unet"),
+                base_model_path=model_paths.find_dir("videomama", ["vae/diffusion_pytorch_model.fp16.safetensors"]),
+                unet_checkpoint_path=model_paths.find_dir("videomama/unet", ["diffusion_pytorch_model.safetensors"]),
                 weight_dtype=torch.float16,
                 device=str(device),
                 enable_model_cpu_offload=False,  # Not much benefit here, since the vae is a small model
@@ -1465,7 +1466,7 @@ class LTXAlphaManager(MattingManager):
 
     def load_matting_model(self, load_to_cpu=False, parent_window=None):
         from PySide6.QtWidgets import QMessageBox
-        from sammie.ltx_alpha import LTX_DIR, LTXAlphaPipeline, fp8_supported, missing_code, missing_files
+        from sammie.ltx_alpha import LTXAlphaPipeline, download_dir, fp8_supported, missing_code, missing_files
 
         missing = missing_code()
         if missing and ensure_models("ltx_code", parent=parent_window, title="LTX-2 code", confirm=True):
@@ -1496,7 +1497,7 @@ class LTXAlphaManager(MattingManager):
                 parent_window,
                 "Model Files Missing",
                 "LTX Alpha needs these files in\n"
-                f"{os.path.abspath(LTX_DIR)}:\n\n" + "\n".join(missing)
+                f"{download_dir()}\n(or ltx_alpha/ in a folder listed in model_paths.yaml):\n\n" + "\n".join(missing)
                 + "\n\nSee \"LTX Alpha setup\" in README.md.",
             )
             return False
@@ -1813,7 +1814,7 @@ class CorridorKeyManager(MattingManager):
 
     def load_matting_model(self, load_to_cpu=False, parent_window=None):
         from PySide6.QtWidgets import QMessageBox
-        from sammie.corridorkey import CK_DIR, CorridorKeyPipeline, missing_code, missing_files, missing_packages
+        from sammie.corridorkey import CorridorKeyPipeline, models_dir, missing_code, missing_files, missing_packages
 
         # Check the GPU first, so nothing is downloaded on a machine that cannot run it
         device = self._prepare_device(load_to_cpu)
@@ -1859,7 +1860,7 @@ class CorridorKeyManager(MattingManager):
                 parent_window,
                 "Model Files Missing",
                 "CorridorKey needs these files in\n"
-                f"{os.path.abspath(CK_DIR)}:\n\n" + "\n".join(missing)
+                f"{models_dir()}\n(or corridorkey/ in a folder listed in model_paths.yaml):\n\n" + "\n".join(missing)
                 + "\n\nSee \"CorridorKey setup\" in README.md.",
             )
             return False
@@ -2103,7 +2104,7 @@ class ViTMatteManager(MattingManager):
         self.model.to(device)
         self.model.eval()
 
-        checkpoint_path = str(MODEL_REGISTRY[registry_key].final_path)
+        checkpoint_path = str(MODEL_REGISTRY[registry_key].path)
         DetectionCheckpointer(self.model).load(checkpoint_path)
 
         print(f"Loaded ViTMatte ({registry_key}) model to {device}")
@@ -2244,7 +2245,7 @@ class MEMatteManager(MattingManager):
         self.model.to(device)
         self.model.eval()
 
-        checkpoint_path = str(MODEL_REGISTRY[registry_key].final_path)
+        checkpoint_path = str(MODEL_REGISTRY[registry_key].path)
         DetectionCheckpointer(self.model).load(checkpoint_path)
 
         print(f"Loaded MEMatte ({registry_key}) model to {device} "

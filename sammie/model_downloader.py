@@ -40,6 +40,8 @@ from pathlib import Path
 from typing import List
 
 import requests
+
+from sammie import model_paths
 from PySide6.QtCore import (
     QObject,
     QThread,
@@ -95,17 +97,38 @@ class DownloadSpec:
         return self.name or self.url.split("/")[-1]
 
     @property
+    def is_model(self) -> bool:
+        """dest_dir under checkpoints/ is resolved through model_paths (model_paths.yaml)."""
+        d = self.dest_dir.replace("\\", "/")
+        return d == "checkpoints" or d.startswith(("checkpoints/", "./checkpoints/"))
+
+    @property
+    def rel_path(self) -> str:
+        return f"{self.dest_dir}/{self.filename}"
+
+    @property
     def final_path(self) -> Path:
+        """Where a download is written (the default model folder for model files)."""
+        if self.is_model:
+            return Path(model_paths.target(self.rel_path))
         return Path(self.dest_dir) / self.filename
 
     @property
+    def path(self) -> Path:
+        """Where the file is now: the first model folder that has it (else final_path)."""
+        if self.is_model:
+            return Path(model_paths.find(self.rel_path))
+        return self.final_path
+
+    @property
     def part_path(self) -> Path:
-        return Path(self.dest_dir) / (self.filename + ".part")
+        return self.final_path.with_name(self.filename + ".part")
 
     def already_downloaded(self) -> bool:
         if self.present:
-            return all(Path(p).exists() for p in self.present)
-        return self.final_path.exists()
+            return all(Path(model_paths.find(p) if p.startswith("checkpoints/") else p).exists()
+                       for p in self.present)
+        return self.path.exists()
 
 
 # ---------------------------------------------------------------------------
@@ -192,7 +215,7 @@ class _DownloadWorker(QObject):
                 continue
 
             # Ensure destination directory exists
-            Path(spec.dest_dir).mkdir(parents=True, exist_ok=True)
+            spec.final_path.parent.mkdir(parents=True, exist_ok=True)
 
             self.file_started.emit(idx, spec.filename)
 
@@ -569,7 +592,8 @@ def ensure_local_model(
         "Model File Missing",
         f"'{spec.filename}' was not found.\n\n"
         f"This checkpoint has no automatic download source and must be placed manually:\n\n"
-        f"{spec.final_path}",
+        f"{spec.final_path}\n\n"
+        f"(or in the same place inside any folder listed in {model_paths.CONFIG_NAME})",
     )
     return False
 

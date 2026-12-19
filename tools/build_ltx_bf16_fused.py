@@ -26,7 +26,7 @@ from safetensors import safe_open
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from sammie.ltx_alpha import FUSED_BF16, FUSED_FP8, LTX_DIR
+from sammie.ltx_alpha import FUSED_BF16, FUSED_FP8, model_file
 
 _DTYPE_NAMES = {torch.bfloat16: "BF16", torch.float16: "F16", torch.float32: "F32", torch.int64: "I64",
                 torch.int32: "I32", torch.uint8: "U8", torch.bool: "BOOL"}
@@ -35,7 +35,7 @@ _ITEM_BYTES = {"BF16": 2, "F16": 2, "F32": 4, "I64": 8, "I32": 4, "U8": 1, "BOOL
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--dir", default=os.path.join(ROOT, LTX_DIR))
+    p.add_argument("--dir", default=os.path.dirname(os.path.abspath(model_file(FUSED_FP8))))
     args = p.parse_args()
 
     src = os.path.join(args.dir, FUSED_FP8)
