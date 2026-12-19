@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFontDatabase
 from sammie.settings_manager import SettingsManager
+from sammie import matting_catalog
 from sammie.gui_widgets import (
     ColorPickerWidget
 )
@@ -126,8 +127,8 @@ class SettingsDialog(QDialog):
 
         # Matting model selection
         self.default_matting_model_combo = QComboBox()
-        self.default_matting_model_combo.addItems(["MatAnyone", "MatAnyone2", "VideoMaMa", "LTX Alpha"])
-        self.default_matting_model_combo.setToolTip("VideoMaMa is higher quality but slower and uses more VRAM.")
+        matting_catalog.fill_combo(self.default_matting_model_combo)
+        self.default_matting_model_combo.setToolTip("Grouped by licence; hover a model for details.")
         mat_layout.addRow("Matting Model:", self.default_matting_model_combo)
 
         # Matting Internal Resolution selection
@@ -375,7 +376,7 @@ class SettingsDialog(QDialog):
         
         self.default_matany_gamma_spin.setValue(app_settings.default_matany_gamma)
         self.default_matany_grow_spin.setValue(app_settings.default_matany_grow)
-        self.default_matting_model_combo.setCurrentText(app_settings.default_matany_model)
+        matting_catalog.select(self.default_matting_model_combo, app_settings.default_matany_model)
         self.default_combined_mask_checkbox.setChecked(app_settings.default_matany_combined)
         self.default_matany_overlap_combo.setCurrentText(str(app_settings.default_matany_overlap))
         self.default_matany_chunk_combo.setCurrentText(str(app_settings.default_matany_chunk))
@@ -428,7 +429,7 @@ class SettingsDialog(QDialog):
         app_settings.default_grow = self.default_grow_spin.value()
         app_settings.default_matany_gamma = self.default_matany_gamma_spin.value()
         app_settings.default_matany_grow = self.default_matany_grow_spin.value()
-        app_settings.default_matany_model = self.default_matting_model_combo.currentText()
+        app_settings.default_matany_model = self.default_matting_model_combo.currentData()
         app_settings.default_matany_combined = self.default_combined_mask_checkbox.isChecked()
         app_settings.default_matany_overlap = int(self.default_matany_overlap_combo.currentText())
         app_settings.default_matany_chunk = int(self.default_matany_chunk_combo.currentText())

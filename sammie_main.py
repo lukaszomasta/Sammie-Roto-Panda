@@ -24,6 +24,7 @@ from sammie import resources
 from sammie import core
 from sammie import matting
 from sammie import removal
+from sammie import matting_catalog
 from sammie.export_image_dialog import ImageExportDialog
 from sammie.export_dialog import ExportDialog
 from sammie.settings_dialog import SettingsDialog
@@ -423,22 +424,11 @@ class MattingTab(QWidget):
         
         model_label = QLabel("Model:")
         self.matany_model_combo = QComboBox()
-        self.matany_model_combo.addItems([
-                "MatAnyone", 
-                "MatAnyone2", 
-                "ViTMatte Small", 
-                "ViTMatte Base", 
-                "MEMatte Small", 
-                "MEMatte Base", 
-                "MEMatte Robust",
-                "VideoMaMa",
-                "LTX Alpha",
-                "CorridorKey",
-            ])
+        matting_catalog.fill_combo(self.matany_model_combo)
         self.matany_model_combo.setToolTip(
-            "VideoMaMa is higher quality but slower and uses more VRAM.\n"
-            "LTX Alpha (LTX-2.5 Alpha-Gen) gives the finest edges but is the slowest and needs ~32 GB VRAM.\n"
-            "CorridorKey (2.0) is built for green/blue screen; it also predicts the clean foreground colour."
+            "Matting models, grouped by licence: 'Commercial use' models may be used on paid work\n"
+            "(LTX Alpha has revenue limits: check its licence); 'Research / non-commercial' ones may not.\n"
+            "Hover a model for details. See \"Licenses\" in README.md for the full terms."
         )
 
         self.res_label = res_label = QLabel("Internal Resolution:")
@@ -531,7 +521,9 @@ class MattingTab(QWidget):
         )
 
         # Connect to save settings when changed
-        self.matany_model_combo.currentTextChanged.connect(self._save_model_setting)
+        self.matany_model_combo.currentIndexChanged.connect(
+            lambda _i: self._save_model_setting(self.matany_model_combo.currentData())
+        )
         self.matany_res_combo.currentTextChanged.connect(self._save_resolution_setting)
         self.overlap_combo.currentTextChanged.connect(
             lambda v: settings_mgr.set_session_setting("matany_overlap", int(v))
@@ -732,7 +724,9 @@ class MattingTab(QWidget):
         self.gamma_value.setText(f"{gamma_val:.1f}")
     
     def _save_model_setting(self, value):
-        """Save model combo box value to session settings"""
+        """Save model combo box value (the model id) to session settings"""
+        if not value:
+            return  # a group header
         settings_mgr = get_settings_manager()
         settings_mgr.set_session_setting("matany_model", value)
         self._update_model_controls(value)
@@ -770,8 +764,8 @@ class MattingTab(QWidget):
         
         # Load model selection
         model = settings_mgr.get_session_setting("matany_model", "MatAnyone2")
-        self.matany_model_combo.setCurrentText(model)
-        self._update_model_controls(model)
+        matting_catalog.select(self.matany_model_combo, model)
+        self._update_model_controls(self.matany_model_combo.currentData())
 
         # Load LTX Alpha values
         ltx_res = settings_mgr.get_session_setting("ltx_res", 736)
