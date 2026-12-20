@@ -1,4 +1,4 @@
-# Sammie-Roto 2 — panda fork (2.3.3+panda.3.0)
+# Sammie-Roto 2 — panda fork (2.3.3+panda.4.0)
 
 A personal fork of [Sammie-Roto 2](https://github.com/Zarxrax/Sammie-Roto-2) by Zarxrax, based on version **2.3.3**. It adds segmentation and matting models to the original app. Everything else works as upstream: see the original README below.
 
@@ -7,6 +7,14 @@ A personal fork of [Sammie-Roto 2](https://github.com/Zarxrax/Sammie-Roto-2) by 
 Tested on Rocky Linux with NVIDIA GPUs (RTX 4060 8 GB and RTX 5000 32 GB, CUDA 13.0, PyTorch 2.10), on Windows with an NVIDIA GPU, and on Apple Silicon Macs.
 
 ## What's new
+
+**2.3.3+panda.4.0**
+- **Colour management for EXR and DPX** (OpenColorIO, built into OpenImageIO). Opening EXR/DPX footage asks for its colourspace and a working display/view, and the viewer gets an OCIO display/view selector. EXR export can write the original pixels and a premultiplied foreground in any output colourspace. A new 10-bit DPX sequence export writes a matte, or colour with the matte as alpha. Sequences keep the footage's frame numbers. See [Colour management](#colour-management-exr-and-dpx-panda4).
+- **New matting models:** BiRefNet and BiRefNet HR, RVM (MobileNetV3 and ResNet50), MODNet, and RMBG-1.4. They are steered by the SAM masks like LTX Alpha, and are fast (0.06-1 s per frame on an 8 GB GPU).
+- **Models grouped by licence** in the Matting tab: *Commercial use* and *Research / non-commercial*, with each licence in the tooltip and a table in the README. Check LTX's licence for your use.
+- **LTX-2 updated to v1.6.3**, about 15% faster. A **Full** (non-distilled) quality option uses the 39 GiB dev model; it is several times slower and, in our tests, its mattes are nearly identical to Distilled.
+- **Model folders without symlinks:** `model_paths.yaml` lists folders laid out like `checkpoints/`, searched in order, with downloads going to the one marked `is_default`. One model store can be shared by several machines, air-gapped ones included. See `model_paths.yaml.example`.
+- Downloads can be verified by SHA-256 as well as MD5. Updating the LTX-2 code keeps the old copy as `<folder>.previous`.
 
 **2.3.3+panda.3.0**
 - **CorridorKey matting.** Corridor Digital's [CorridorKey 2.0](https://github.com/nikopueringer/CorridorKey2.0), made for green and blue screen. The tracked SAM masks are its per-frame hint, so SAM picks the subject and CorridorKey keys it. Besides the matte it predicts the clean foreground colour: the new **CorridorKey-FG**, **CorridorKey-Despill** and **CorridorKey-Despill-Alpha** views and export types appear after a CorridorKey run. Options: hint trust, window size (Auto / 8 / 24 / 48 / 80), carry matte between windows, and despill strength (applied when viewing or exporting).
@@ -39,6 +47,9 @@ Tested on Rocky Linux with NVIDIA GPUs (RTX 4060 8 GB and RTX 5000 32 GB, CUDA 1
 | ViTMatte, MEMatte | tested | tested; needs detectron2 (see below) | needs detectron2 (see below) |
 | LTX Alpha | tested (8 GB and 32 GB GPUs) | tested | tested; bf16 only (no fp8); needs 64 GB+ unified memory |
 | CorridorKey | tested (8 GB GPU) | not tested | not supported (needs CUDA) |
+| BiRefNet, RVM, MODNet, RMBG-1.4 | tested (8 GB GPU) | tested (CPU) | not tested |
+| LTX Alpha Full quality | tested (8 GB GPU) | not tested | not tested |
+| Colour management (EXR/DPX) | tested | tested (colour library) | not tested |
 
 Without detectron2 Sammie still starts; only ViTMatte and MEMatte are unavailable. ViTMatte and MEMatte use only detectron2's Python code, not its compiled C++ extension, so if the build fails (Windows needs Visual Studio, macOS the Xcode command line tools), copying the `detectron2` folder of the [pinned commit](https://github.com/facebookresearch/detectron2/tree/02b5c4e295e990042a714712c21dc79b731e8833) into `site-packages` and running `pip install fvcore iopath pycocotools` is enough.
 

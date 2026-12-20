@@ -21,3 +21,4 @@ cloudpickle>=3.1
 pillow
 # panda.3.0: CorridorKey. C-RADIO imports distutils, removed in Python 3.12; setuptools provides it
 setuptools
+# panda.4.0: no new packages (OCIO is built into OpenImageIO; BiRefNet, RVM and MODNet code is vendored)

@@ -40,7 +40,7 @@ from sammie.gui_widgets import (
 
 # ==================== VERSION ====================
 
-__version__ = "2.3.3+panda.3.0"
+__version__ = "2.3.3+panda.4.0"
 
 # Views (and export types) that need CorridorKey's foreground colour
 CORRIDORKEY_VIEWS = ("CorridorKey-FG", "CorridorKey-Despill")
