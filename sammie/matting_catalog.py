@@ -82,8 +82,14 @@ def tooltip(model_id):
     return "\n".join(x for x in (m.note, m.licence) if x)
 
 
+DEFAULT_ID = "MatAnyone2"  # the session default (settings_manager)
+
+
 def fill_combo(combo):
-    """Fill a QComboBox: a non-selectable header per group, then its models (id as item data)."""
+    """Fill a QComboBox: a non-selectable header per group, then its models (id as item data).
+
+    The default model is selected, so a header is never current before settings are applied.
+    """
     from PySide6.QtCore import Qt
 
     combo.clear()
@@ -98,6 +104,7 @@ def fill_combo(combo):
             if m.group == group:
                 combo.addItem(f"    {m.text}", m.id)
                 combo.setItemData(combo.count() - 1, tooltip(m.id), Qt.ToolTipRole)
+    select(combo, DEFAULT_ID)
 
 
 def select(combo, model_id):

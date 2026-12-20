@@ -90,8 +90,10 @@ def _candidate(base, rel):
     rel = rel.replace("\\", "/").strip("/")
     head, _, rest = rel.partition("/")
     if head in base["overrides"]:
-        return os.path.join(base["overrides"][head], rest) if rest else base["overrides"][head]
-    return os.path.join(base["path"], rel)
+        path = os.path.join(base["overrides"][head], rest) if rest else base["overrides"][head]
+    else:
+        path = os.path.join(base["path"], rel)
+    return os.path.normpath(path)  # one kind of separator (Windows messages)
 
 
 def _strip(rel):
