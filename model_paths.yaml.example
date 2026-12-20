@@ -1,27 +1,56 @@
-# Sammie-Roto model locations. Copy this file to model_paths.yaml (next to sammie_main.py)
-# and edit it. Like ComfyUI's extra_model_paths.yaml, but no symlinks are needed.
+# Sammie-Roto model locations: template.
 #
-# Each entry is a folder laid out like Sammie's checkpoints/ folder:
+# Without a model_paths.yaml, Sammie keeps its models in checkpoints/ next to sammie_main.py.
+# To keep them somewhere else (a bigger disk, a network share, one store shared by several
+# machines), copy this file to model_paths.yaml in the same folder and fill in an entry below.
+# model_paths.yaml is per machine and is not tracked by git. It works like ComfyUI's
+# extra_model_paths.yaml, without symlinks.
+#
+# HOW AN ENTRY LOOKS
+#
+#     <name>:                       any name, for your own reference
+#         base_path: <folder>       a folder laid out exactly like checkpoints/ (see below)
+#         is_default: true          optional: missing files are downloaded here
+#         <model folder>: <folder>  optional: send one model folder somewhere else
+#
+# Indent with spaces, not tabs. Paths may be absolute, relative to the Sammie folder, or use
+# ~ and $VARIABLES. On Windows, write paths in single quotes: 'D:\models\sammie'.
+#
+# THE FOLDER LAYOUT
+#
+# base_path holds the same files and subfolders as checkpoints/, for example:
 #     <base_path>/sam2.1_hiera_large.pt
+#     <base_path>/sam3/model.safetensors
 #     <base_path>/ltx_alpha/ltx-2.5-video-vae-bf16.safetensors
-#     <base_path>/corridorkey/weights/corridorkey_v2.safetensors   ...
+#     <base_path>/corridorkey/weights/corridorkey_v2.safetensors
+# To move an existing install, copy the contents of checkpoints/ into base_path.
 #
-# Files are looked up in the entries in order, then in checkpoints/. Each file is found on its
-# own, so a model can be split between folders (for example LTX's big transformer on the share
-# and its VAEs locally); models loaded from a folder (SAM3, VideoMaMa, MiniMax, CorridorKey)
-# use the first folder that has all of their files.
+# HOW FILES ARE FOUND
 #
-# Missing files are downloaded into the entry with is_default: true (checkpoints/ if none).
-# base_path may be absolute, relative to the Sammie folder, or use ~ and $VARIABLES.
-# Any other key sends one model folder elsewhere (absolute, or relative to base_path).
-# Set the SAMMIE_MODEL_PATHS environment variable to use a config file somewhere else.
-
-# Everything below is commented out, so this file changes nothing until you edit it.
-
-# studio_share:
-#     base_path: /aistore/models/sammie-roto2
+# - Each file is looked up in the entries in order, then in checkpoints/ (always last).
+# - A model may be split between entries, for example LTX's large transformer on a share and
+#   its VAEs on a local disk.
+# - Models loaded as a whole folder (SAM3, VideoMaMa, MiniMax-Remover, CorridorKey) use the
+#   first entry that has all of their files.
+# - Missing files are downloaded into the entry marked is_default: true, or checkpoints/.
+# - Settings > Models shows the folders in search order and any error in this file.
+# - A broken file is reported there and ignored, so Sammie falls back to checkpoints/.
+# - Set SAMMIE_MODEL_PATHS=/path/to/file.yaml to use a config file kept elsewhere.
+#
+# SEVERAL MACHINES, ONE MODEL STORE
+#
+# Mount the store at the same path on every machine (an air-gapped site included) and copy
+# the same model_paths.yaml to each Sammie folder. Nothing else needs to change.
+#
+# EXAMPLES (everything here is commented out, so this file changes nothing as it is)
+#
+# models:
+#     base_path: /mnt/models/sammie_roto
 #     is_default: true
-#     ltx_alpha: /fast_nvme/models/ltx_alpha
-
-# local_disk:
-#     base_path: ~/sammie_models
+#
+# shared_store:
+#     base_path: /mnt/share/sammie_roto
+#     ltx_alpha: /mnt/fast_nvme/ltx_alpha     # just the LTX files on a faster disk
+#
+# windows_disk:
+#     base_path: 'D:\models\sammie_roto'
