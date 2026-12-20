@@ -6,8 +6,8 @@ model_paths.yaml (same idea as ComfyUI's extra_model_paths.yaml, no symlinks nee
 Every model path in Sammie is written relative to the checkpoints/ layout, e.g.
 "sam2.1_hiera_large.pt" or "ltx_alpha/ltx-2.5-video-vae-bf16.safetensors". Each folder in
 model_paths.yaml has that same layout. A file is looked up in the listed folders in order,
-then in checkpoints/. Downloads go to the folder marked `is_default: true` (checkpoints/ if
-none is). A folder entry may also send one model folder somewhere else:
+then in checkpoints/. Downloads go to the first folder marked `is_default: true` that exists on
+this machine (checkpoints/ if none does). A folder entry may also send one model folder somewhere else:
 
     studio_share:
         base_path: /aistore/models/sammie-roto2
@@ -106,8 +106,13 @@ def _strip(rel):
 
 
 def download_base():
+    """The first is_default folder that exists on this machine, else checkpoints/.
+
+    So one model_paths.yaml can name the same store twice, e.g. /adv/main/... for Linux and
+    \\\\adv\\main\\... for Windows, both is_default: each machine uses the one it can reach.
+    """
     for b in bases():
-        if b["default"]:
+        if b["default"] and os.path.isdir(b["path"]):
             return b
     return next(b for b in bases() if os.path.normcase(b["path"]) == os.path.normcase(LOCAL_DIR))
 
