@@ -151,18 +151,18 @@ BiRefNet HR works at 2048 px and needs about 5 GB of VRAM; the others need 1.6 G
 
 ### Which models allow commercial use
 
-The Matting tab lists models in two groups. This is a summary, not legal advice; read each licence.
+The Matting tab lists models in two groups. This is a summary, not legal advice; read each licence. A permissive code or weights licence is not enough on its own: BiRefNet, RVM, ViTMatte and MEMatte are listed as research-only because their weights were trained on datasets licensed for research only.
 
 | Model | Licence | Commercial use |
 |---|---|---|
 | LTX Alpha | LTX-2.x Community License | Yes under US $10M annual revenue; larger organisations need a licence from Lightricks |
 | CorridorKey | Corridor Key Licence | Yes on your own work; not for resale; over US $20M revenue needs paid seats |
-| BiRefNet, BiRefNet HR | MIT | Yes |
-| RVM | GPL-3.0 | Yes |
-| MODNet | Apache-2.0 | Yes |
-| ViTMatte | MIT (code), Apache-2.0 (weights) | Yes |
-| MEMatte | MIT | Yes |
+| MODNet | Apache-2.0; trained on the authors' own data | Yes |
 | MatAnyone, MatAnyone2 | S-Lab License 1.0 | No |
+| BiRefNet, BiRefNet HR | MIT (code and weights); matting weights trained on research-only datasets (AIM-500, Distinctions-646, AM-2k, P3M-10k and others) | No |
+| RVM | GPL-3.0 (code and weights); trained partly on Distinctions-646 and Adobe Image Matting, research-only datasets | No |
+| ViTMatte | MIT (code), Apache-2.0 (weights); trained on Distinctions-646, a research-only dataset | No |
+| MEMatte | MIT (code); trained on Composition-1k and AIM-500, research-only datasets | No |
 | VideoMaMa | CC BY-NC 4.0; Stable Video Diffusion weights under the Stability AI Community License | No |
 | RMBG-1.4 | BRIA RMBG-1.4 licence | No, without a paid licence from BRIA |
 
@@ -251,6 +251,7 @@ Video and 8-bit image footage works as before. For those, EXR/DPX exports treat 
 - **CorridorKey 2.0** code and weights (Corridor Digital): Corridor Key Licence, a variant of CC BY-NC-SA 4.0. Not included in this repository. You may use it on commercial work, but you may not sell it or charge for access to it; organizations with more than US $20M annual revenue need a paid seat per user. Its foundation models have their own licenses: C-RADIOv4 (NVIDIA Open Model License), MoGe-2 (MIT), RVM small, the Recurrent Video MAE from Google DeepMind (Apache 2.0 code, CC BY 4.0 weights; not the Robust Video Matting model below).
 - **ViTMatte** code in `sammie/vitmatte/`: MIT ([LICENSE](sammie/vitmatte/LICENSE)). **MEMatte** code in `sammie/mematte/`: MIT, as stated in its README ([LICENSE](sammie/mematte/LICENSE)).
 - **BiRefNet** code in `sammie/birefnet/`: MIT ([LICENSE](sammie/birefnet/LICENSE)). **Robust Video Matting** code in `sammie/rvm/`: GPL-3.0 ([LICENSE](sammie/rvm/LICENSE)). **MODNet** code in `sammie/modnet/`: Apache-2.0 ([LICENSE](sammie/modnet/LICENSE)).
+- The weights of **BiRefNet-matting, RVM, ViTMatte and MEMatte** carry permissive licences, but they were trained on research-only matting datasets, so Sammie lists them under *Research / non-commercial* (see [Which models allow commercial use](#which-models-allow-commercial-use)).
 - **RMBG-1.4** (BRIA AI): BRIA RMBG-1.4 licence, non-commercial. Neither its code nor its weights are in this repository; both are downloaded from BRIA's Hugging Face repository when you choose the model.
 - **Gemma 4** is released under Apache 2.0. It is only used once, to make the LTX empty-prompt embedding, and is never shipped or loaded by Sammie.
 - **SAM3** (Meta) and the upstream models' weights are covered by their own licenses; check each source before use.
