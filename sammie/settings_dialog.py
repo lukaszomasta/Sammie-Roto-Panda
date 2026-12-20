@@ -3,7 +3,7 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTabWidget,
     QGroupBox, QLabel, QSpinBox, QDoubleSpinBox, QCheckBox, 
     QComboBox, QSlider, QWidget, QFormLayout, QScrollArea,
-    QDialogButtonBox, QPushButton
+    QDialogButtonBox, QPushButton, QFileDialog
 )
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFontDatabase
@@ -255,6 +255,30 @@ class SettingsDialog(QDialog):
         frame_layout.addRow("File Type:", self.frame_format_combo)
         
         layout.addWidget(frame_group)
+
+        # Colour management (EXR/DPX footage)
+        from sammie import color
+        ocio_group = QGroupBox("Colour management (EXR / DPX)")
+        ocio_layout = QFormLayout(ocio_group)
+        ocio_row = QHBoxLayout()
+        self.ocio_config_combo = QComboBox()
+        self.ocio_config_combo.setEditable(True)
+        self.ocio_config_combo.addItem("Default ($OCIO, else built-in ACES studio config)", "")
+        self.ocio_config_combo.addItem("Built-in ACES studio config", color.BUILTIN_STUDIO)
+        self.ocio_config_combo.addItem("Built-in ACES CG config", color.BUILTIN_CG)
+        self.ocio_config_combo.setToolTip(
+            "OCIO config for EXR/DPX footage: a built-in OpenColorIO config, or the path of a\n"
+            "studio .ocio file. Sessions opened before a change keep their colourspace names.")
+        ocio_browse = QPushButton("Browse...")
+        ocio_browse.clicked.connect(self._browse_ocio_config)
+        ocio_row.addWidget(self.ocio_config_combo, 1)
+        ocio_row.addWidget(ocio_browse)
+        ocio_layout.addRow("OCIO config:", ocio_row)
+        self.ocio_status_label = QLabel("")
+        self.ocio_status_label.setWordWrap(True)
+        ocio_layout.addRow("", self.ocio_status_label)
+        self.ocio_config_combo.currentTextChanged.connect(self._check_ocio_config)
+        layout.addWidget(ocio_group)
         
         # Display settings group
         display_group = QGroupBox("Display Settings")
@@ -408,6 +432,7 @@ class SettingsDialog(QDialog):
         # General tab
         self.force_cpu_cb.setChecked(app_settings.force_cpu)
         self.frame_format_combo.setCurrentText(app_settings.frame_format)
+        self._set_ocio_config(app_settings.ocio_config)
         self.display_update_slider.setValue(app_settings.display_update_frequency)
         self.display_update_label.setText(str(app_settings.display_update_frequency))
         self.deduplication_threshold_spin.setValue(app_settings.dedupe_threshold)
@@ -461,10 +486,42 @@ class SettingsDialog(QDialog):
         # General tab
         app_settings.force_cpu = self.force_cpu_cb.isChecked()
         app_settings.frame_format = self.frame_format_combo.currentText()
+        app_settings.ocio_config = self._ocio_config_value()
         app_settings.display_update_frequency = self.display_update_slider.value()
         app_settings.dedupe_threshold = self.deduplication_threshold_spin.value()
             
     
+    # OCIO config field: the stored value is "" / ocio://... / a file path
+    def _set_ocio_config(self, value):
+        i = self.ocio_config_combo.findData(value or "")
+        if i >= 0:
+            self.ocio_config_combo.setCurrentIndex(i)
+        else:
+            self.ocio_config_combo.setEditText(value)
+        self._check_ocio_config()
+
+    def _ocio_config_value(self):
+        text = self.ocio_config_combo.currentText().strip()
+        i = self.ocio_config_combo.findText(text)
+        return self.ocio_config_combo.itemData(i) if i >= 0 else text
+
+    def _browse_ocio_config(self):
+        path, _ = QFileDialog.getOpenFileName(self, "OCIO config", "", "OCIO config (*.ocio);;All files (*)")
+        if path:
+            self.ocio_config_combo.setEditText(path)
+
+    def _check_ocio_config(self, *_):
+        from sammie import color
+        import os
+        value = self._ocio_config_value()
+        name = os.path.expanduser(os.path.expandvars(value)) if value else (os.environ.get("OCIO", "") or color.BUILTIN_STUDIO)
+        err = color.config_error(name)
+        if err:
+            self.ocio_status_label.setText(f"<span style='color:#d55'>{err}</span>")
+        else:
+            n = len(color.colorspaces(name))
+            self.ocio_status_label.setText(f"{name}: {n} colourspaces")
+
     def accept(self):
         """Apply settings and close dialog"""
         # Check what changed before saving

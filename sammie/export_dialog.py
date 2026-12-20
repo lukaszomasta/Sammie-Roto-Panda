@@ -4,6 +4,7 @@ Export dialog for video and sequence exports.
 Refactored for clarity and extensibility.
 """
 import os
+import re
 import datetime
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
@@ -29,6 +30,9 @@ class ExportPathManager:
         # Get input file info
         input_file = self.settings_mgr.get_session_setting("video_file_path", "")
         base_name = os.path.splitext(os.path.basename(input_file))[0] if input_file else "video"
+        from sammie import color
+        if color.Source.current() is not None:  # EXR/DPX sequence: drop the frame number
+            base_name = re.sub(r'[._-]?\d+$', '', base_name) or base_name
         
         # Get in/out points
         total_frames = VideoInfo.total_frames
@@ -223,6 +227,23 @@ class ExportDialog(QDialog):
         self.include_original_checkbox = QCheckBox("Include original frame as layer")
         self.include_original_checkbox.setVisible(False)
         settings_layout.addRow("", self.include_original_checkbox)
+
+        # Premultiplied foreground as the main RGBA (EXR only)
+        self.include_fg_checkbox = QCheckBox("Include premultiplied foreground (RGBA)")
+        self.include_fg_checkbox.setToolTip(
+            "Writes R, G, B, A: the original colour (or CorridorKey's foreground after a CorridorKey\n"
+            "run) multiplied by the matte of all objects, in the output colourspace.")
+        self.include_fg_checkbox.setVisible(False)
+        settings_layout.addRow("", self.include_fg_checkbox)
+
+        # Output colourspace (EXR/DPX): colour channels only, mattes stay linear data
+        self.colorspace_combo = QComboBox()
+        self.colorspace_combo.setToolTip(
+            "OCIO colourspace for colour channels (original, foreground). Mattes are written as data.\n"
+            "For EXR/DPX footage the original files are used, not the 8-bit working frames.")
+        settings_layout.addRow("Output colourspace:", self.colorspace_combo)
+        self.colorspace_label = settings_layout.labelForField(self.colorspace_combo)
+        self._fill_colorspace_combo()
         
         # In/Out points
         self.use_inout_checkbox = QCheckBox("Export only between in/out markers")
@@ -293,7 +314,7 @@ class ExportDialog(QDialog):
         self.output_type_combo.clear()
         output_types = list(self.current_format.get_available_output_types())
         # CorridorKey foreground colour, offered only after a CorridorKey run (not for EXR mattes)
-        if has_matting_fg() and 'Matting-BGcolor' in output_types:
+        if has_matting_fg() and ('Matting-BGcolor' in output_types or format_id == 'dpx'):
             output_types += ['CorridorKey-FG', 'CorridorKey-Despill']
             if 'Matting-Alpha' in output_types:
                 output_types.append('CorridorKey-Despill-Alpha')
@@ -369,6 +390,17 @@ class ExportDialog(QDialog):
         # Include original
         show_include_original = self.current_format.supports_include_original
         self.include_original_checkbox.setVisible(show_include_original)
+        self.include_fg_checkbox.setVisible(self.current_format.format_id == 'exr')
+
+        # Output colourspace
+        show_cs = self.current_format.supports_colorspace and self.colorspace_combo.count() > 0
+        self.colorspace_combo.setVisible(show_cs)
+        self.colorspace_label.setVisible(show_cs)
+        if show_cs:
+            from sammie.export_formats import default_output_colorspace
+            i = self.colorspace_combo.findText(default_output_colorspace(self.current_format.format_id))
+            if i >= 0:
+                self.colorspace_combo.setCurrentIndex(i)
         
         # Object selection - check output type as well
         output_type = self.output_type_combo.currentText()
@@ -529,8 +561,16 @@ class ExportDialog(QDialog):
             in_point=in_point,
             out_point=out_point,
             include_original=self.include_original_checkbox.isChecked(),
-            export_multiple=self.export_multiple_checkbox.isChecked()
+            export_multiple=self.export_multiple_checkbox.isChecked(),
+            output_colorspace=self.colorspace_combo.currentText() if not self.colorspace_combo.isHidden() else "",
+            include_fg=not self.include_fg_checkbox.isHidden() and self.include_fg_checkbox.isChecked(),
         )
+
+    def _fill_colorspace_combo(self):
+        from sammie import color
+        self.colorspace_combo.clear()
+        if color.available() and not color.config_error():
+            self.colorspace_combo.addItems(color.colorspaces())
     
     def _generate_output_paths(self, settings: ExportSettings) -> tuple:
         """Generate output paths and corresponding object IDs"""
@@ -650,11 +690,10 @@ class ExportDialog(QDialog):
             end_frame = total_frames - 1
         
         # Check first few frames
+        from sammie.export_formats import sequence_frame_number
+        ext = self.current_format.format_id  # exr, png, dpx
         for frame_num in range(start_frame, min(start_frame + 5, end_frame + 1)):
-            if self.current_format.format_id == 'exr':
-                frame_file = f"{base_path}.{frame_num:04d}.exr"
-            else:  # PNG
-                frame_file = f"{base_path}.{frame_num:04d}.png"
+            frame_file = f"{base_path}.{sequence_frame_number(frame_num):04d}.{ext}"
             
             if os.path.exists(frame_file):
                 existing_files.append(os.path.basename(frame_file))

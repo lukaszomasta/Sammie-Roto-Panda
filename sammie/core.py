@@ -288,6 +288,10 @@ def get_frame_extension():
 
 def load_base_frame(frame_number):
     """Load the base frame image from disk"""
+    from sammie import color
+    shown = color.viewer_frame(frame_number)  # only for the viewer, with its own display/view
+    if shown is not None:
+        return shown.copy()
     extension = get_frame_extension()
     frame_filename = os.path.join(frames_dir, f"{frame_number:05d}.{extension}")
     if os.path.exists(frame_filename):

@@ -24,6 +24,39 @@ class ExportSettings:
     out_point: Optional[int]
     include_original: bool = False  # EXR only
     export_multiple: bool = False  # Video only
+    output_colorspace: str = ""  # EXR/DPX: OCIO colourspace for colour (not mattes); "" = source
+    include_fg: bool = False  # EXR only: premultiplied foreground as the main R,G,B,A
+
+
+def sequence_frame_number(frame_index: int) -> int:
+    """Number in sequence file names: the source's own (e.g. 1001) for EXR/DPX footage."""
+    from sammie import color
+    src = color.Source.current()
+    if src is not None:
+        nums = src.frame_numbers()
+        if 0 <= frame_index < len(nums):
+            return nums[frame_index]
+    return frame_index
+
+
+def default_output_colorspace(format_id: str) -> str:
+    """Default colourspace for colour in EXR/DPX exports.
+
+    EXR: the footage's own colourspace (EXR/DPX footage), else sRGB as before.
+    DPX: log or display-referred, since 10-bit integers suit linear light badly:
+    the footage's own space unless it is linear, then ACEScct (if the config has it).
+    """
+    from sammie import color
+    try:
+        src = color.Source.current()
+        if src is None:
+            return color.srgb_colorspace()
+        if format_id == "dpx" and color.is_linear(src.colorspace):
+            names = color.colorspaces()
+            return "ACEScct" if "ACEScct" in names else color.role("compositing_log") or src.colorspace
+        return src.colorspace
+    except Exception:
+        return ""
 
 
 class ExportFormat(ABC):
@@ -108,6 +141,11 @@ class ExportFormat(ABC):
     def get_default_quality(self) -> int:
         """Get default quality value"""
         return 14
+
+    @property
+    def supports_colorspace(self) -> bool:
+        """Whether colour is written colour-managed (OCIO output colourspace)"""
+        return False
 
 
 # === Video Formats ===
@@ -404,6 +442,10 @@ class EXRSequenceFormat(ExportFormat):
     
     def get_available_output_types(self) -> List[str]:
         return ['Segmentation-Matte', 'Matting-Matte']
+
+    @property
+    def supports_colorspace(self) -> bool:
+        return True
     
     def get_codec_name(self) -> Optional[str]:
         return None
@@ -464,6 +506,57 @@ class PNGSequenceFormat(ExportFormat):
         return {}
 
 
+class DPXSequenceFormat(ExportFormat):
+    """10-bit DPX: colour from the original footage in an OCIO colourspace, matte as alpha."""
+    @property
+    def format_id(self) -> str:
+        return "dpx"
+
+    @property
+    def display_name(self) -> str:
+        return "DPX Sequence (10-bit)"
+
+    @property
+    def file_extension(self) -> str:
+        return ".####.dpx"
+
+    @property
+    def supports_alpha(self) -> bool:
+        return True
+
+    @property
+    def supports_quality_setting(self) -> bool:
+        return False
+
+    @property
+    def supports_multiple_export(self) -> bool:
+        return False
+
+    @property
+    def supports_include_original(self) -> bool:
+        return False
+
+    @property
+    def is_sequence(self) -> bool:
+        return True
+
+    @property
+    def supports_colorspace(self) -> bool:
+        return True
+
+    def get_available_output_types(self) -> List[str]:
+        return ['Segmentation-Matte', 'Segmentation-Alpha', 'Matting-Matte', 'Matting-Alpha']
+
+    def get_codec_name(self) -> Optional[str]:
+        return None
+
+    def get_pixel_format(self, has_alpha: bool) -> str:
+        return ''
+
+    def get_codec_options(self, quality: int) -> Dict[str, str]:
+        return {}
+
+
 # === Format Registry ===
 
 class FormatRegistry:
@@ -477,6 +570,7 @@ class FormatRegistry:
         'vp9': VP9Format(),
         'exr': EXRSequenceFormat(),
         'png': PNGSequenceFormat(),
+        'dpx': DPXSequenceFormat(),
     }
     
     @classmethod
@@ -495,6 +589,7 @@ class FormatRegistry:
             cls._formats['vp9'],
             cls._formats['exr'],
             cls._formats['png'],
+            cls._formats['dpx'],
         ]
     
     @classmethod

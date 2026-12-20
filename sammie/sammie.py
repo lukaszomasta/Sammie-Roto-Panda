@@ -714,6 +714,12 @@ def update_image(slider_value, view_options, points, return_numpy=False, object_
     Returns:
         QPixmap or numpy array depending on return_numpy parameter
     """
+    from sammie import color
+    with color.display_pass(not return_numpy):
+        return _update_image(slider_value, view_options, points, return_numpy, object_id_filter, preview_mask)
+
+
+def _update_image(slider_value, view_options, points, return_numpy=False, object_id_filter=None, preview_mask=None):
     view_mode = view_options.get("view_mode", "Segmentation-Edit")
 
     if view_mode == "Segmentation-Edit":
@@ -1319,10 +1325,8 @@ def detect_image_sequence(image_path):
     return False, []
 
 
-def load_image_sequence(image_path, parent_window):
-    """
-    Load an image or image sequence. Detects sequences automatically and prompts user.
-    """
+def _ask_sequence(image_path, parent_window):
+    """Files to load for image_path: its whole sequence or just it, as the user chooses; None = cancel."""
     is_sequence, sequence_files = detect_image_sequence(image_path)
     files_to_load = [image_path]
 
@@ -1343,7 +1347,106 @@ def load_image_sequence(image_path, parent_window):
         elif msg_box.clickedButton() == single_button:
             files_to_load = [image_path]
         else:
-            return 0
+            return None
+    return files_to_load
+
+
+def load_managed_sequence(image_path, parent_window):
+    """
+    Load colour-managed footage (EXR, DPX) through OCIO. The user picks the input colourspace
+    and the display/view; 8-bit working frames are written to temp/frames, and the original
+    files stay referenced in the session (source_files) for display and export.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    from sammie import color
+    from sammie.color_dialogs import ImportColorDialog
+
+    if not color.available() or color.config_error():
+        show_message_dialog(parent_window, title="Colour management",
+                            message=f"Cannot read {os.path.basename(image_path)}: "
+                                    f"{color.config_error() or 'OpenImageIO missing'}", type="critical")
+        return 0
+    files = _ask_sequence(image_path, parent_window)
+    if not files:
+        return 0
+    spec = color.read_spec(files[0])
+    if spec is None:
+        show_message_dialog(parent_window, title="Error",
+                            message=f"Could not read image: {files[0]}", type="critical")
+        return 0
+    dlg = ImportColorDialog(files[0], len(files), color.guess_colorspace(files[0]), parent_window)
+    if not dlg.exec():
+        return 0
+    colorspace, display, view = dlg.values()
+
+    if os.path.exists(core.temp_dir):
+        shutil.rmtree(core.temp_dir)
+    os.makedirs(core.frames_dir)
+    os.makedirs(core.mask_dir)
+    os.makedirs(core.matting_dir)
+
+    settings_mgr = get_settings_manager()
+    settings_mgr.set_session_setting("source_files", [os.path.abspath(f) for f in files])
+    settings_mgr.set_session_setting("source_colorspace", colorspace)
+    settings_mgr.set_session_setting("working_display", display)
+    settings_mgr.set_session_setting("working_view", view)
+    frame_format = settings_mgr.get_app_setting("frame_format", "png")
+    settings_mgr.set_session_setting("frame_format", frame_format)
+    color.set_viewer_transform(display, view)
+    src = color.Source.current()
+
+    core.VideoInfo.width, core.VideoInfo.height = spec.width, spec.height
+    core.VideoInfo.fps = color.fps_from_spec(spec)
+    core.VideoInfo.total_frames = len(files)
+    print(f"Loading {len(files)} frame(s) as {colorspace} through {display} / {view}")
+
+    progress_dialog = QProgressDialog("Loading images...", "Cancel", 0, len(files), parent_window)
+    progress_dialog.setWindowTitle("Progress")
+    progress_dialog.setWindowModality(Qt.WindowModal)
+    progress_dialog.show()
+
+    def work(i):
+        img = src.working(i)
+        cv2.imwrite(os.path.join(core.frames_dir, f"{i:05d}.{frame_format}"),
+                    cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+
+    cancelled = False
+    failed = []
+    with ThreadPoolExecutor(max_workers=max(2, min(8, multiprocessing.cpu_count() // 2))) as pool:
+        futures = [pool.submit(work, i) for i in range(len(files))]
+        for i, fut in enumerate(futures):
+            while not fut.done():
+                QApplication.processEvents()
+                if progress_dialog.wasCanceled():
+                    cancelled = True
+                    break
+                threading.Event().wait(0.01)
+            if cancelled:
+                for f in futures:
+                    f.cancel()
+                break
+            if fut.exception() is not None:
+                failed.append((files[i], fut.exception()))
+            progress_dialog.setValue(i + 1)
+    progress_dialog.close()
+
+    if cancelled or failed:
+        if failed:
+            show_message_dialog(parent_window, title="Error",
+                                message=f"Could not convert {failed[0][0]}: {failed[0][1]}", type="critical")
+        if os.path.exists(core.temp_dir):
+            shutil.rmtree(core.temp_dir)
+        return 0
+    return len(files)
+
+
+def load_image_sequence(image_path, parent_window):
+    """
+    Load an image or image sequence. Detects sequences automatically and prompts user.
+    """
+    files_to_load = _ask_sequence(image_path, parent_window)
+    if not files_to_load:
+        return 0
 
     if os.path.exists(core.temp_dir):
         shutil.rmtree(core.temp_dir)

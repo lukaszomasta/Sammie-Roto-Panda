@@ -25,6 +25,7 @@ from sammie import core
 from sammie import matting
 from sammie import removal
 from sammie import matting_catalog
+from sammie import color
 from sammie.export_image_dialog import ImageExportDialog
 from sammie.export_dialog import ExportDialog
 from sammie.settings_dialog import SettingsDialog
@@ -1803,6 +1804,27 @@ class MainWindow(QMainWindow):
 
         self.view_combo.currentTextChanged.connect(self.on_view_combo_changed)
         view_controls_layout.addWidget(self.view_combo)
+
+        # OCIO display/view for colour-managed footage (EXR/DPX); changes only what is shown
+        self.ocio_container = QWidget()
+        ocio_layout = QHBoxLayout(self.ocio_container)
+        ocio_layout.setContentsMargins(8, 0, 0, 0)
+        self.ocio_display_combo = QComboBox()
+        self.ocio_display_combo.setToolTip("OCIO display for the viewer (the footage is colour-managed)")
+        self.ocio_view_combo = QComboBox()
+        self.ocio_view_combo.setToolTip("OCIO view for the viewer. The models keep using the\n"
+                                        "display/view chosen when the footage was opened.")
+        for combo, chars in ((self.ocio_display_combo, 10), (self.ocio_view_combo, 14)):
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(chars)
+            combo.view().setMinimumWidth(260)  # the list shows full names
+        ocio_layout.addWidget(QLabel("OCIO:"))
+        ocio_layout.addWidget(self.ocio_display_combo)
+        ocio_layout.addWidget(self.ocio_view_combo)
+        self.ocio_display_combo.currentTextChanged.connect(self._on_ocio_display_changed)
+        self.ocio_view_combo.currentTextChanged.connect(self._on_ocio_view_changed)
+        self.ocio_container.setVisible(False)
+        view_controls_layout.addWidget(self.ocio_container)
         
         controls_layout.addLayout(view_controls_layout)
         layout.addLayout(controls_layout)
@@ -1810,6 +1832,51 @@ class MainWindow(QMainWindow):
         # Initialize dynamic widgets for the default selection
         self._update_dynamic_widgets()
     
+    def _refresh_color_controls(self):
+        """Show the viewer's OCIO display/view for colour-managed footage, hide it otherwise."""
+        src = color.Source.current()
+        self.ocio_container.setVisible(src is not None)
+        if src is None:
+            color.set_viewer_transform("", "")
+            return
+        try:
+            displays = color.displays()
+        except Exception as e:
+            print(f"OCIO config error: {e}")
+            self.ocio_container.setVisible(False)
+            return
+        self.ocio_display_combo.blockSignals(True)
+        self.ocio_display_combo.clear()
+        self.ocio_display_combo.addItems(displays)
+        self.ocio_display_combo.setCurrentIndex(max(0, self.ocio_display_combo.findText(src.display)))
+        self.ocio_display_combo.blockSignals(False)
+        self._fill_ocio_views(src.view)
+
+    def _fill_ocio_views(self, view=None):
+        display = self.ocio_display_combo.currentText()
+        current = view or self.ocio_view_combo.currentText()
+        self.ocio_view_combo.blockSignals(True)
+        self.ocio_view_combo.clear()
+        self.ocio_view_combo.addItems(color.views(display) if display else [])
+        i = self.ocio_view_combo.findText(current)
+        if i < 0 and display:
+            i = self.ocio_view_combo.findText(color.config().getDefaultViewName(display))
+        self.ocio_view_combo.setCurrentIndex(max(i, 0))
+        self.ocio_view_combo.blockSignals(False)
+        self._on_ocio_view_changed()
+
+    def _on_ocio_display_changed(self, _text):
+        self._fill_ocio_views()
+
+    def _on_ocio_view_changed(self, *_):
+        self.ocio_display_combo.setToolTip(f"OCIO display: {self.ocio_display_combo.currentText()}")
+        self.ocio_view_combo.setToolTip(f"OCIO view: {self.ocio_view_combo.currentText()}\n"
+                                        "Changes only what the viewer shows; the models keep using the\n"
+                                        "display/view chosen when the footage was opened.")
+        color.set_viewer_transform(self.ocio_display_combo.currentText(), self.ocio_view_combo.currentText())
+        if core.VideoInfo.total_frames:
+            self._update_current_frame_display()
+
     def _on_bgcolor_changed(self, color_rgb):
         """Handle bgcolor selection"""
         self.settings_mgr.set_session_setting("bgcolor", color_rgb)
@@ -2815,7 +2882,7 @@ class MainWindow(QMainWindow):
             self, 
             "Open File", 
             "", 
-            "*.mp4 *.m4v *.mkv *.mov *.avi *webm *.png *.jpg *.jpeg *.bmp *.tiff *.gif *.webp"
+            "*.mp4 *.m4v *.mkv *.mov *.avi *webm *.png *.jpg *.jpeg *.bmp *.tiff *.gif *.webp *.exr *.dpx"
         )
         
         if file_name:  # Only proceed if a file was selected
@@ -2836,7 +2903,7 @@ class MainWindow(QMainWindow):
         # Check if file type is supported
         supported_extensions = [
             '.mp4', '.m4v', '.mkv', '.mov', '.avi', '.webm',
-            '.png', '.jpg', '.jpeg', '.bmp', '.tiff', '.gif', '.webp'
+            '.png', '.jpg', '.jpeg', '.bmp', '.tiff', '.gif', '.webp', '.exr', '.dpx'
         ]
         
         file_ext = os.path.splitext(file_path)[1].lower()
@@ -2871,7 +2938,9 @@ class MainWindow(QMainWindow):
         file_ext = os.path.splitext(file_path)[1].lower()
         
         try:
-            if file_ext in ['.png', '.jpg', '.jpeg', '.bmp', '.tiff', '.gif', '.webp']:
+            if file_ext in color.MANAGED_EXTENSIONS:
+                framecount = sammie.load_managed_sequence(file_path, parent_window=self)
+            elif file_ext in ['.png', '.jpg', '.jpeg', '.bmp', '.tiff', '.gif', '.webp']:
                 framecount = sammie.load_image_sequence(file_path, parent_window=self)
             else:
                 framecount = sammie.load_video(file_path, parent_window=self)
@@ -2894,6 +2963,7 @@ class MainWindow(QMainWindow):
                 self.settings_mgr.save_session_settings()
                 
                 print(f"Loaded {framecount} frames")
+                self._refresh_color_controls()
                 
                 # Initialize the predictor
                 self.sam_manager.initialize_predictor()
@@ -2944,6 +3014,8 @@ class MainWindow(QMainWindow):
                 out_point = self.settings_mgr.get_session_setting("out_point")
                 self.frame_slider.set_in_point(in_point)
                 self.frame_slider.set_out_point(out_point)
+
+            self._refresh_color_controls()
 
             # Load and display the first frame - reset zoom for resumed session
             current_frame = 0

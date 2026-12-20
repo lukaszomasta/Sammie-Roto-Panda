@@ -12,7 +12,9 @@ from fractions import Fraction
 from PySide6.QtCore import QThread, Signal
 from sammie import sammie
 from sammie.core import VideoInfo
-from sammie.export_formats import ExportSettings, FormatRegistry
+from sammie.export_formats import (ExportSettings, FormatRegistry, sequence_frame_number,
+                                   default_output_colorspace)
+from sammie import core, color
 import re
 
 
@@ -274,11 +276,59 @@ class SequenceExportWorker(BaseExportWorker):
         super().__init__(settings, points, total_frames, parent_window)
         self.base_filename = base_filename
         self.format = FormatRegistry.get_format(settings.format_id)
-    
+        self.src = color.Source.current()
+        self.out_cs = ""
+        if self.format.supports_colorspace and color.available():
+            self.out_cs = settings.output_colorspace or default_output_colorspace(settings.format_id)
+
+    # --- colour-managed pixels (EXR/DPX) ---
+
+    def _frame_path(self, frame_num, ext):
+        return os.path.join(self.settings.output_dir,
+                            f"{self.base_filename}.{sequence_frame_number(frame_num):04d}.{ext}")
+
+    def _plate_rgb(self, frame_num):
+        """The footage as float RGB in the output colourspace (the original files when managed)."""
+        if self.src is not None:
+            return self.src.read(frame_num, self.out_cs if self.out_cs != self.src.colorspace else None)
+        rgb = sammie.update_image(frame_num, {'view_mode': 'None'}, self.points, return_numpy=True)
+        rgb = rgb.astype(np.float32) / 255.0
+        return color.convert(rgb, color.srgb_colorspace(), self.out_cs) if self.out_cs else rgb
+
+    def _ck_fg_rgb(self, frame_num, despilled=True):
+        """CorridorKey's foreground (8-bit, working space) back to float RGB in the output colourspace."""
+        from sammie.corridorkey import despill
+        object_ids = sorted(set(p['object_id'] for p in self.points if 'object_id' in p)) or [0]
+        if self.settings.object_id not in (-1, None):
+            object_ids = [self.settings.object_id]
+        elif 0 not in object_ids:
+            object_ids.append(0)
+        fg = core.load_matting_fg(frame_num, object_ids)
+        if fg is None:
+            return None
+        if despilled and self.parent_window is not None:
+            fg = despill(fg, self.parent_window.settings_mgr.get_session_setting("ck_despill", 0.5))
+        if self.src is not None:
+            return self.src.working_to(fg, self.out_cs)
+        rgb = fg.astype(np.float32) / 255.0
+        return color.convert(rgb, color.srgb_colorspace(), self.out_cs) if self.out_cs else rgb
+
+    def _matte(self, frame_num, view_mode, object_id=None):
+        """A matte as float 0..1 (HxW), or None."""
+        opts = self._get_view_options(view_mode, self.settings.antialias)
+        m = sammie.update_image(frame_num, opts, self.points, return_numpy=True, object_id_filter=object_id)
+        if m is None:
+            return None
+        if m.ndim == 3:
+            m = m[:, :, 0]
+        return m.astype(np.float32) / 255.0 if m.dtype == np.uint8 else m.astype(np.float32)
+
     def run(self):
         try:
             if self.format.format_id == 'exr':
                 self._export_exr_sequence()
+            elif self.format.format_id == 'dpx':
+                self._export_dpx_sequence()
             elif self.format.format_id == 'png':
                 self._export_png_sequence()
             else:
@@ -315,8 +365,7 @@ class SequenceExportWorker(BaseExportWorker):
             
             self.status_updated.emit(f"Exporting frame {frame_num + 1}/{self.end_frame + 1}...")
             
-            frame_filename = f"{self.base_filename}.{frame_num:04d}.exr"
-            frame_path = os.path.join(output_dir, frame_filename)
+            frame_path = self._frame_path(frame_num, "exr")
             
             try:
                 exr_data = {}
@@ -350,27 +399,28 @@ class SequenceExportWorker(BaseExportWorker):
                         
                         exr_data[layer_name] = mask_array
                 
-                # Include original frame if requested
-                if self.settings.include_original:
-                    original_view_options = {'view_mode': 'None'}
-                    original_array = sammie.update_image(
-                        frame_num, original_view_options, self.points,
-                        return_numpy=True, object_id_filter=None
-                    )
-                    
-                    if original_array is not None:
-                        if original_array.dtype == np.uint8:
-                            original_array = original_array.astype(np.float32) / 255.0
-                        elif original_array.dtype != np.float32:
-                            original_array = original_array.astype(np.float32)
-                        
-                        # Split RGB channels
-                        if len(original_array.shape) == 3 and original_array.shape[2] >= 3:
-                            exr_data['original.R'] = original_array[:, :, 0]
-                            exr_data['original.G'] = original_array[:, :, 1]
-                            exr_data['original.B'] = original_array[:, :, 2]
-                        else:
-                            exr_data['original'] = original_array
+                # Original frame (the source pixels for EXR/DPX footage) in the output colourspace
+                plate = None
+                if self.settings.include_original or self.settings.include_fg:
+                    plate = self._plate_rgb(frame_num)
+                if self.settings.include_original and plate is not None:
+                    exr_data['original.R'] = plate[:, :, 0]
+                    exr_data['original.G'] = plate[:, :, 1]
+                    exr_data['original.B'] = plate[:, :, 2]
+
+                # Premultiplied foreground as the main RGBA: CorridorKey's colour when it
+                # exists (Matting), else the original; alpha = all objects' matte
+                if self.settings.include_fg:
+                    alpha = self._matte(frame_num, self.settings.output_type)
+                    fg = None
+                    if self.settings.output_type.startswith('Matting-') and core.has_matting_fg():
+                        fg = self._ck_fg_rgb(frame_num)
+                    if fg is None:
+                        fg = plate
+                    if alpha is not None and fg is not None:
+                        for i, ch in enumerate("RGB"):
+                            exr_data[ch] = fg[:, :, i] * alpha
+                        exr_data['A'] = alpha
                 
                 # Write EXR file
                 if exr_data:
@@ -393,6 +443,51 @@ class SequenceExportWorker(BaseExportWorker):
             frame_range_msg = f" (frames {self.start_frame}-{self.end_frame})" if self.settings.use_inout else ""
             self.finished.emit(True, f"Successfully exported {len(exported_files)} EXR frames{frame_range_msg} to {output_dir}")
     
+    def _export_dpx_sequence(self):
+        """10-bit DPX: mattes as one channel; *-Alpha and CorridorKey as RGBA (straight alpha)."""
+        object_id_filter = None if self.settings.object_id == -1 else self.settings.object_id
+        output_type = self.settings.output_type
+        exported_files = []
+        for i, frame_num in enumerate(range(self.start_frame, self.end_frame + 1)):
+            if self.should_cancel:
+                self._cleanup_files(exported_files)
+                raise InterruptedError("Export was cancelled by user")
+            self.status_updated.emit(f"Exporting frame {frame_num + 1}/{self.end_frame + 1}...")
+            frame_path = self._frame_path(frame_num, "dpx")
+            try:
+                if output_type.endswith('-Matte'):
+                    data = self._matte(frame_num, output_type, object_id_filter)
+                else:
+                    if output_type.startswith('CorridorKey-'):
+                        rgb = self._ck_fg_rgb(frame_num, despilled=output_type != 'CorridorKey-FG')
+                        matte_view = 'Matting-Matte'
+                    else:
+                        rgb = self._plate_rgb(frame_num)
+                        matte_view = output_type.replace('-Alpha', '-Matte')
+                    if rgb is None:
+                        raise RuntimeError(f"No foreground colour for frame {frame_num}")
+                    data = rgb
+                    if output_type.endswith('-Alpha'):
+                        alpha = self._matte(frame_num, matte_view, object_id_filter)
+                        if alpha is None:
+                            alpha = np.zeros(rgb.shape[:2], np.float32)
+                        data = np.dstack([rgb, alpha])
+                if data is not None:
+                    color.write_dpx(frame_path, data, bits=10)
+                    exported_files.append(frame_path)
+                self.progress_updated.emit(int((i + 1) / self.export_frame_count * 100))
+            except InterruptedError:
+                raise
+            except Exception as e:
+                print(f"Error exporting frame {frame_num + 1}: {e}")
+                self._cleanup_files(exported_files)
+                raise e
+        if not self.should_cancel:
+            self.status_updated.emit("DPX sequence export completed")
+            cs = f", colour in {self.out_cs}" if not output_type.endswith('-Matte') else ""
+            self.finished.emit(True, f"Successfully exported {len(exported_files)} DPX frames{cs} to "
+                                     f"{self.settings.output_dir}")
+
     def _export_png_sequence(self):
         """Export PNG frame sequence"""
         output_dir = self.settings.output_dir
@@ -408,8 +503,7 @@ class SequenceExportWorker(BaseExportWorker):
             
             self.status_updated.emit(f"Exporting frame {frame_num + 1}/{self.end_frame + 1}...")
             
-            frame_filename = f"{self.base_filename}.{frame_num:04d}.png"
-            frame_path = os.path.join(output_dir, frame_filename)
+            frame_path = self._frame_path(frame_num, "png")
             
             try:
                 # Get frame data
@@ -433,6 +527,7 @@ class SequenceExportWorker(BaseExportWorker):
                     else:
                         bgra = cv2.cvtColor(frame_array, cv2.COLOR_RGB2BGR)
                     cv2.imwrite(frame_path, bgra, [cv2.IMWRITE_PNG_COMPRESSION, 4])
+                    exported_files.append(frame_path)
                 
                 progress = int((i + 1) / self.export_frame_count * 100)
                 self.progress_updated.emit(progress)

@@ -220,6 +220,19 @@ Sammie downloads the code and all weights (public, no login needed) the first ti
 
 **Hardware.** NVIDIA GPUs only (RTX 30-series or newer). With the window set to Auto, CorridorKey picks the largest window that fits in free VRAM. An 8 GB RTX 4060 runs 1920×912 footage at about 2 frames/s (4-frame windows). Larger windows are more stable over time: on a 32 GB card expect around 48 frames at 1080p. "Internal Resolution" scales the frames down before matting.
 
+## Colour management: EXR and DPX (panda.4)
+
+EXR and DPX footage (a single frame or a sequence) is colour-managed with OpenColorIO, which comes built into OpenImageIO; nothing extra to install.
+
+- **Opening footage.** Sammie asks for the footage's **input colourspace** (guessed from the file: OCIO file rules, a colourspace name in the file name, then scene-linear for float EXR) and a **working display / view**. The models and the viewer work on 8-bit frames made through that display/view, for example ACEScg through *sRGB - Display / ACES 2.0 - SDR 100 nits*. The original files stay referenced by the session, so keep them where they are.
+- **Viewer.** An **OCIO** display and view selector appears next to the View selector. It changes only what is shown; the models keep the working display/view.
+- **EXR export.** Mattes are written as data, one layer per object. *Include original frame as layer* writes the original pixels (not the 8-bit working frames). *Include premultiplied foreground (RGBA)* writes R, G, B, A: the original colour, or CorridorKey's foreground after a CorridorKey run, multiplied by the matte. The foreground goes back to scene colour through the inverse of the working view, accurate to about 0.5 %. **Output colourspace** sets the space of the colour channels. It defaults to the footage's own colourspace.
+- **DPX export (10-bit).** A matte as a one-channel file, or colour with the matte as straight alpha (*Segmentation-Alpha*, *Matting-Alpha*, and the CorridorKey types). The output colourspace defaults to the footage's own, or ACEScct when the footage is linear, since 10-bit integers suit linear light badly.
+- Sequence exports from EXR/DPX footage keep the footage's frame numbers (for example 1001-1100).
+- **OCIO config** (Settings > General): the default is the `$OCIO` environment variable if it is set, otherwise the built-in ACES studio config (`ocio://studio-config-latest`, which has the camera log spaces). You can also choose the built-in CG config or a studio `.ocio` file.
+
+Video and 8-bit image footage works as before. For those, EXR/DPX exports treat the frames as sRGB and can convert them to another output colourspace.
+
 ## Licenses
 
 - **Sammie-Roto** and this fork's code: [GPL-3.0](LICENSE).

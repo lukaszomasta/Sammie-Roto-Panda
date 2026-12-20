@@ -67,6 +67,9 @@ class ApplicationSettings:
     force_cpu: bool = False    
     frame_format: str = "png"
     display_update_frequency: int = 5
+
+    # Colour management: OCIO config ("" = $OCIO, else the built-in ACES studio config)
+    ocio_config: str = ""
     
     # Deduplication
     dedupe_threshold: float = 0.8
@@ -94,6 +97,12 @@ class SessionSettings:
     video_fps: float = 0.0
     total_frames: int = 0
     color_space: int = 1    # 1=BT.709, 5=BT.601 etc.
+    # Colour-managed footage (EXR/DPX): original files, their colourspace, and the OCIO
+    # display/view that made the 8-bit working frames. Empty for video / 8-bit images.
+    source_files: list = field(default_factory=list)
+    source_colorspace: str = ""
+    working_display: str = ""
+    working_view: str = ""
     in_point: int = None
     out_point: int = None
     
