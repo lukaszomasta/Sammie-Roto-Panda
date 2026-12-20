@@ -49,6 +49,7 @@ class ApplicationSettings:
     default_ltx_res: int = 736       # LTX Alpha: short side of the subject crop, 0 = full
     default_ltx_chunk: int = 97      # LTX Alpha: frames per batch (8n+1)
     default_ltx_overlap: int = 8     # LTX Alpha: crossfade frames between batches
+    default_ltx_quality: str = "distilled"  # LTX Alpha: "distilled" (8 steps) or "full" (dev model)
 
     # Object Removal Processing defaults
     default_removal_method: str = "Minimax-Remover"
@@ -127,6 +128,7 @@ class SessionSettings:
     ltx_res: int = 736
     ltx_chunk: int = 97
     ltx_overlap: int = 8
+    ltx_quality: str = "distilled"
     ck_hint_quality: float = 0.75   # CorridorKey: trust in the SAM mask hint
     ck_chunk: int = 0               # CorridorKey: Hann window frames, 0 = auto from free VRAM
     ck_carry: bool = True           # CorridorKey: carry its own matte as hint between windows
@@ -299,6 +301,7 @@ class SettingsManager:
             ltx_res=self.app_settings.default_ltx_res,
             ltx_chunk=self.app_settings.default_ltx_chunk,
             ltx_overlap=self.app_settings.default_ltx_overlap,
+            ltx_quality=self.app_settings.default_ltx_quality,
             inpaint_method=self.app_settings.default_inpaint_method,
             inpaint_radius=self.app_settings.default_inpaint_radius,
             inpaint_grow=self.app_settings.default_inpaint_grow,
@@ -382,6 +385,7 @@ class SettingsManager:
             'ltx_res': self.session_settings.ltx_res,
             'ltx_chunk': self.session_settings.ltx_chunk,
             'ltx_overlap': self.session_settings.ltx_overlap,
+            'ltx_quality': self.session_settings.ltx_quality,
             'ck_hint_quality': self.session_settings.ck_hint_quality,
             'ck_chunk': self.session_settings.ck_chunk,
             'ck_carry': self.session_settings.ck_carry,

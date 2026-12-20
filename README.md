@@ -116,10 +116,44 @@ Gated: accept the license on both Lightricks repositories first.
 | `ltx-2.5-audio-vae-bf16.safetensors` | [Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) | 0.3 | runtime (loaded, never used) |
 | `gemma4-12b-with-proj-ltx-2.5-bf16.safetensors` | [Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) | 24.5 | setup only |
 | `ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors` | [Lightricks/LTX-2.5-22b-IC-LoRA-Alpha-Gen](https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Alpha-Gen) | 1.2 | setup (or runtime without the fp8 build) |
+| `ltx-2.5-22b-dev-transformer-bf16.safetensors` | [Lightricks/LTX-2.5](https://huggingface.co/Lightricks/LTX-2.5) (`diffusion_models/`) | 39.1 | **Full** quality only |
 
 Put everything except Gemma in `checkpoints/ltx_alpha/`. Gemma can live anywhere; it's only read once.
 
 On NVIDIA GPUs you normally don't need these: when files are missing, Sammie offers to download the prebuilt fp8 files (see the shortcut below; gated, needs a Hugging Face login with access to both repositories), the two VAEs and the LTX-2 code.
+
+**Quality: Distilled or Full (panda.4).** The Matting tab's *LTX Quality* setting picks the model. *Distilled* (default) is the distilled LTX-2.5 transformer with 8 denoising steps. *Full* is the non-distilled LTX-2.5 transformer with Lightricks' own alpha-gen recipe (`ltx_pipelines.alpha_gen`: one stage, about 30 steps, CFG 1, STG off), about 4x slower. The first time you choose Full, Sammie offers to download the 39 GiB dev transformer and the Alpha-Gen LoRA (gated, verified by SHA-256); the LoRA is then fused in at load time. To make a smaller copy that loads faster, run `tools/build_ltx_fp8_fused.py --quality full` (and `tools/build_ltx_bf16_fused.py --quality full` for Apple Silicon); Sammie uses `ltx-2.5-22b-dev-alpha-gen-0.9-fp8-fused.safetensors` when it is there. The VAEs and the empty-prompt file are shared by both qualities.
+
+### BiRefNet, RVM, MODNet and RMBG-1.4 (panda.4)
+
+Downloaded on first use; to install offline, place the files yourself. These models have no mask input: Sammie crops each frame to the SAM-tracked object and limits the matte to the object's grown, feathered SAM mask, so they matte only the object you selected.
+
+| Model | File | Source | Put it in |
+|---|---|---|---|
+| BiRefNet | `BiRefNet-matting.safetensors` (`model.safetensors`, renamed) | [ZhengPeng7/BiRefNet-matting](https://huggingface.co/ZhengPeng7/BiRefNet-matting) | `checkpoints/birefnet/` |
+| BiRefNet HR | `BiRefNet_HR-matting.safetensors` (`model.safetensors`, renamed) | [ZhengPeng7/BiRefNet_HR-matting](https://huggingface.co/ZhengPeng7/BiRefNet_HR-matting) | `checkpoints/birefnet/` |
+| RVM MobileNetV3 / ResNet50 | `rvm_mobilenetv3.pth`, `rvm_resnet50.pth` | [RobustVideoMatting releases](https://github.com/PeterL1n/RobustVideoMatting/releases/tag/v1.0.0) | `checkpoints/rvm/` |
+| MODNet | `modnet_photographic_portrait_matting.ckpt` | [MODNet](https://github.com/ZHKKKe/MODNet) (official copy on Google Drive; Sammie downloads the identical-name mirror [DavG25/modnet-pretrained-models](https://huggingface.co/DavG25/modnet-pretrained-models)) | `checkpoints/modnet/` |
+| RMBG-1.4 | `model.safetensors`, `briarmbg.py` | [briaai/RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4) | `checkpoints/rmbg14/` |
+
+BiRefNet HR works at 2048 px and needs about 5 GB of VRAM; the others need 1.6 GB or less. RVM and MODNet are trained on people.
+
+### Which models allow commercial use
+
+The Matting tab lists models in two groups. This is a summary, not legal advice; read each licence.
+
+| Model | Licence | Commercial use |
+|---|---|---|
+| LTX Alpha | LTX-2.x Community License | Yes under US $10M annual revenue; larger organisations need a licence from Lightricks |
+| CorridorKey | Corridor Key Licence | Yes on your own work; not for resale; over US $20M revenue needs paid seats |
+| BiRefNet, BiRefNet HR | MIT | Yes |
+| RVM | GPL-3.0 | Yes |
+| MODNet | Apache-2.0 | Yes |
+| ViTMatte | MIT (code), Apache-2.0 (weights) | Yes |
+| MEMatte | MIT | Yes |
+| MatAnyone, MatAnyone2 | S-Lab License 1.0 | No |
+| VideoMaMa | CC BY-NC 4.0; Stable Video Diffusion weights under the Stability AI Community License | No |
+| RMBG-1.4 | BRIA RMBG-1.4 licence | No, without a paid licence from BRIA |
 
 ## LTX Alpha setup
 
@@ -129,12 +163,12 @@ To build the files yourself instead:
 
 1. **Install the LTX-2 code.** Answer `y` when `install_dependencies.sh` asks, or run:
    ```bash
-   LTX_REF=be6d6d0a69d11a0a399c462ed92606692e5f8697
+   LTX_REF=c3a7efb18256cba2d76cc32f5b47811d7c9ad642
    venv/bin/pip install --no-deps \
      "ltx-core @ git+https://github.com/Lightricks/LTX-2.git@${LTX_REF}#subdirectory=packages/ltx-core" \
      "ltx-pipelines @ git+https://github.com/Lightricks/LTX-2.git@${LTX_REF}#subdirectory=packages/ltx-pipelines"
    ```
-   On Windows, use `venv\Scripts\pip` instead of `venv/bin/pip`, with the same arguments on one line. On Apple Silicon also run `venv/bin/pip install "mps-sdpa>=0.2.0"`. This is the exact LTX-2 revision Sammie was tested with (v1.4.2 + 2 commits).
+   On Windows, use `venv\Scripts\pip` instead of `venv/bin/pip`, with the same arguments on one line. On Apple Silicon also run `venv/bin/pip install "mps-sdpa>=0.2.0"`. This is the exact LTX-2 revision Sammie was tested with (v1.6.3).
 
 2. **Encode the empty prompt** (once; CPU, about 23 GB RAM and 6–8 minutes):
    ```bash
@@ -144,7 +178,8 @@ To build the files yourself instead:
 
 3. **Optional, recommended: build the fp8 transformer** with the LoRA fused in (about 2.5 minutes with a CUDA GPU; needs about 32 GB RAM):
    ```bash
-   venv/bin/python tools/build_ltx_fp8_fused.py
+   venv/bin/python tools/build_ltx_fp8_fused.py              # Distilled
+   venv/bin/python tools/build_ltx_fp8_fused.py --quality full   # Full (dev transformer)
    ```
    This writes `checkpoints/ltx_alpha/ltx-2.5-22b-distilled-alpha-gen-0.9-fp8-fused.safetensors`. Sammie uses it automatically when present, and you can then delete the bf16 transformer and the LoRA. The mattes match the unfused model within about 0.6/255 on average.
 
@@ -189,12 +224,14 @@ Sammie downloads the code and all weights (public, no login needed) the first ti
 
 - **Sammie-Roto** and this fork's code: [GPL-3.0](LICENSE).
 - **LTX-2 code and weights** (Lightricks): [LTX-2.x Community License](https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x). Not included in this repository. Among other terms, organizations with annual revenue of $10M or more need a paid commercial license from Lightricks.
-- **CorridorKey 2.0** code and weights (Corridor Digital): Corridor Key Licence, a variant of CC BY-NC-SA 4.0. Not included in this repository. You may use it on commercial work, but you may not sell it or charge for access to it; organizations with more than US $20M annual revenue need a paid seat per user. Its foundation models have their own licenses: C-RADIOv4 (NVIDIA Open Model License), MoGe-2 (MIT), RVM (Apache 2.0 code, CC BY 4.0 weights).
+- **CorridorKey 2.0** code and weights (Corridor Digital): Corridor Key Licence, a variant of CC BY-NC-SA 4.0. Not included in this repository. You may use it on commercial work, but you may not sell it or charge for access to it; organizations with more than US $20M annual revenue need a paid seat per user. Its foundation models have their own licenses: C-RADIOv4 (NVIDIA Open Model License), MoGe-2 (MIT), RVM small, the Recurrent Video MAE from Google DeepMind (Apache 2.0 code, CC BY 4.0 weights; not the Robust Video Matting model below).
 - **ViTMatte** code in `sammie/vitmatte/`: MIT ([LICENSE](sammie/vitmatte/LICENSE)). **MEMatte** code in `sammie/mematte/`: MIT, as stated in its README ([LICENSE](sammie/mematte/LICENSE)).
+- **BiRefNet** code in `sammie/birefnet/`: MIT ([LICENSE](sammie/birefnet/LICENSE)). **Robust Video Matting** code in `sammie/rvm/`: GPL-3.0 ([LICENSE](sammie/rvm/LICENSE)). **MODNet** code in `sammie/modnet/`: Apache-2.0 ([LICENSE](sammie/modnet/LICENSE)).
+- **RMBG-1.4** (BRIA AI): BRIA RMBG-1.4 licence, non-commercial. Neither its code nor its weights are in this repository; both are downloaded from BRIA's Hugging Face repository when you choose the model.
 - **Gemma 4** is released under Apache 2.0. It is only used once, to make the LTX empty-prompt embedding, and is never shipped or loaded by Sammie.
 - **SAM3** (Meta) and the upstream models' weights are covered by their own licenses; check each source before use.
 
-This fork is not affiliated with Zarxrax, Lightricks, Corridor Digital, NVIDIA, Microsoft, Meta or Google.
+This fork is not affiliated with Zarxrax, Lightricks, Corridor Digital, BRIA AI, NVIDIA, Microsoft, Meta or Google.
 
 ---
 

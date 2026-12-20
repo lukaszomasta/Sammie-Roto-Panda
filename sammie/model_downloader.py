@@ -82,6 +82,7 @@ class DownloadSpec:
              pairs. The matching members are unpacked and the archive is deleted.
     present: files whose presence means this spec is done (for archives).
     name:    saved file name, if it differs from the last part of the URL.
+    sha256:  checked instead of md5 when given (Hugging Face publishes SHA-256 for large files).
     """
     url: str
     md5: "str | None"
@@ -91,6 +92,7 @@ class DownloadSpec:
     extract: "tuple | None" = None
     present: "tuple | None" = None
     name: "str | None" = None
+    sha256: "str | None" = None
 
     @property
     def filename(self) -> str:
@@ -135,8 +137,8 @@ class DownloadSpec:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _md5(path: Path, chunk: int = 1 << 20) -> str:
-    h = hashlib.md5()
+def _md5(path: Path, chunk: int = 1 << 20, algo: str = "md5") -> str:
+    h = hashlib.new(algo)
     with open(path, "rb") as f:
         for block in iter(lambda: f.read(chunk), b""):
             h.update(block)
@@ -161,6 +163,13 @@ def _extract(spec: DownloadSpec) -> None:
             members = [m for m in zf.infolist() if m.filename.startswith(prefix) and not m.is_dir()]
             if not members:
                 raise RuntimeError(f"{prefix} not found in {spec.filename}")
+            # An update replaces the folder: files dropped upstream must not linger.
+            # The previous copy is kept once, as <dest>.previous.
+            if Path(dest).exists():
+                previous = Path(f"{dest}.previous")
+                if previous.exists():
+                    shutil.rmtree(previous)
+                Path(dest).rename(previous)
             for m in members:
                 target = Path(dest) / m.filename[len(prefix):]
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -283,13 +292,14 @@ class _DownloadWorker(QObject):
             return
 
         # Verify checksum
-        actual_md5 = _md5(spec.part_path)
-        if actual_md5 != spec.md5:
+        algo, expected = ("sha256", spec.sha256) if spec.sha256 else ("md5", spec.md5)
+        actual = _md5(spec.part_path, algo=algo)
+        if actual != expected:
             spec.part_path.unlink(missing_ok=True)
             raise RuntimeError(
-                f"Checksum mismatch for {spec.filename}.\n"
-                f"  Expected : {spec.md5}\n"
-                f"  Got      : {actual_md5}"
+                f"Checksum mismatch for {spec.filename} ({algo}).\n"
+                f"  Expected : {expected}\n"
+                f"  Got      : {actual}"
             )
 
         # Atomic rename
@@ -657,6 +667,39 @@ MODEL_REGISTRY: "dict[str, DownloadSpec]" = {
         md5="374d711633d05a419c15f78674eaa816",
         dest_dir="checkpoints/vitmatte",
     ),
+    # panda.4: mask-free models steered by the SAM mask (sammie/matting_extra.py)
+    "birefnet_matting": DownloadSpec(  # MIT
+        url="https://huggingface.co/ZhengPeng7/BiRefNet-matting/resolve/8f8a4ff740900da6d8115ebff754bb4daae2e4cd/model.safetensors",
+        md5="b9b262d97adc59cc5bd689ebd4e0f831",
+        dest_dir="checkpoints/birefnet",
+        name="BiRefNet-matting.safetensors",
+        size_mb=844,
+    ),
+    "birefnet_hr_matting": DownloadSpec(  # MIT
+        url="https://huggingface.co/ZhengPeng7/BiRefNet_HR-matting/resolve/235c7cfcaf922db398d9ef61365f7709dea159f0/model.safetensors",
+        md5="90765ff67beae0d7b3bbf6fd1649391e",
+        dest_dir="checkpoints/birefnet",
+        name="BiRefNet_HR-matting.safetensors",
+        size_mb=424,
+    ),
+    "modnet_photographic": DownloadSpec(  # Apache-2.0; official copy is on Google Drive only, this is a mirror
+        url="https://huggingface.co/DavG25/modnet-pretrained-models/resolve/903cc06311b3b12071edfa1b42b534e4a31c718a/models/modnet_photographic_portrait_matting.ckpt",
+        md5="63396b0e3fdf0a7ef11dfc850cde2773",
+        dest_dir="checkpoints/modnet",
+        size_mb=25,
+    ),
+    "rvm_mobilenetv3": DownloadSpec(  # GPL-3.0
+        url="https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_mobilenetv3.pth",
+        md5="ff7ab0247c4a36df9e9c2439a01ad878",
+        dest_dir="checkpoints/rvm",
+        size_mb=15,
+    ),
+    "rvm_resnet50": DownloadSpec(  # GPL-3.0
+        url="https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_resnet50.pth",
+        md5="04da1044ab32202b73a164f679824f39",
+        dest_dir="checkpoints/rvm",
+        size_mb=103,
+    ),
     "mematte_vits": DownloadSpec(
         url="https://drive.google.com/uc?id=PLACEHOLDER/MEMatte_ViTS_DIM.pth",  # Google Drive only, no direct HTTPS — place file manually
         md5="ebb5e96a6e12d9f83f0f652974e75785",
@@ -746,19 +789,56 @@ MODEL_GROUPS: "dict[str, list[DownloadSpec]]" = {
         gated="https://huggingface.co/lomasta/LTX-2.5-22b-Alpha-Gen-fp8-fused",
     ),
     ],
-    # Lightricks' LTX-2 code at the tested commit, unpacked next to sammie_main.py.
+    # LTX Alpha "Full" quality: Lightricks' non-distilled (dev) transformer and the Alpha-Gen
+    # LoRA, fused at load time (or once, with tools/build_ltx_fp8_fused.py --quality full).
+    # The VAEs, empty prompt and licence are the ones in ltx_alpha_fp8.
+    "ltx_alpha_full": [
+    DownloadSpec(
+        url="https://huggingface.co/Lightricks/LTX-2.5/resolve/69ecadd4932572caf956135d41cbcdbd697aa442/diffusion_models/ltx-2.5-22b-dev-transformer-bf16.safetensors",
+        md5=None,
+        sha256="792a2bad501ca03262c0bc2ce7a2949e85b142ce18e30894aad5bc849c8e7584",
+        dest_dir="checkpoints/ltx_alpha",
+        gated="https://huggingface.co/Lightricks/LTX-2.5",
+        size_mb=40071,
+    ),
+    DownloadSpec(
+        url="https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Alpha-Gen/resolve/022929cacae064bc9c16f35e975110d707721499/ltx-2.5-22b-ic-lora-alpha-gen-0.9.safetensors",
+        md5=None,
+        sha256="d9e143f979e0756f0c83d772e6a8890f4c6b933db1f7d93fc06e25c179f3fd36",
+        dest_dir="checkpoints/ltx_alpha",
+        gated="https://huggingface.co/Lightricks/LTX-2.5-22b-IC-LoRA-Alpha-Gen",
+        size_mb=1248,
+    ),
+    ],
+    # RMBG-1.4 (BRIA RMBG-1.4 licence: non-commercial). Its model code comes with the weights.
+    "rmbg14": [
+    DownloadSpec(
+        url="https://huggingface.co/briaai/RMBG-1.4/resolve/da1d078376e6691105a5530a374a010627fc60b5/model.safetensors",
+        md5="d95141648e8d3904a6899f2299bdc13e",
+        dest_dir="checkpoints/rmbg14",
+        size_mb=169,
+    ),
+    DownloadSpec(
+        url="https://huggingface.co/briaai/RMBG-1.4/resolve/da1d078376e6691105a5530a374a010627fc60b5/briarmbg.py",
+        md5="d711ec093645c9cc4c7b96e9d3da3053",
+        dest_dir="checkpoints/rmbg14",
+        size_mb=1,
+    ),
+    ],
+    # Lightricks' LTX-2 code at the tested release (v1.6.3), unpacked next to sammie_main.py.
     "ltx_code": [
         DownloadSpec(
-            url="https://github.com/Lightricks/LTX-2/archive/be6d6d0a69d11a0a399c462ed92606692e5f8697.zip",
+            url="https://github.com/Lightricks/LTX-2/archive/c3a7efb18256cba2d76cc32f5b47811d7c9ad642.zip",
             md5=None,
             dest_dir="temp",
-            name="LTX-2-be6d6d0.zip",
+            name="LTX-2-v1.6.3.zip",
             size_mb=10,
             extract=(
-                ("LTX-2-be6d6d0a69d11a0a399c462ed92606692e5f8697/packages/ltx-core/src/ltx_core/", "ltx_core"),
-                ("LTX-2-be6d6d0a69d11a0a399c462ed92606692e5f8697/packages/ltx-pipelines/src/ltx_pipelines/", "ltx_pipelines"),
+                ("LTX-2-c3a7efb18256cba2d76cc32f5b47811d7c9ad642/packages/ltx-core/src/ltx_core/", "ltx_core"),
+                ("LTX-2-c3a7efb18256cba2d76cc32f5b47811d7c9ad642/packages/ltx-pipelines/src/ltx_pipelines/", "ltx_pipelines"),
             ),
-            present=("ltx_core/__init__.py", "ltx_pipelines/__init__.py"),
+            # placement.py is new in v1.6: an older copy counts as missing and is replaced.
+            present=("ltx_core/loader/placement.py", "ltx_pipelines/alpha_gen.py"),
         ),
     ],
     "corridorkey": [

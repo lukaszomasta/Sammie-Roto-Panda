@@ -33,6 +33,11 @@ _CK = ("Corridor Key Licence: may be used on commercial work, but not sold or of
        "service; organisations over US $20M annual revenue need a paid seat per user.")
 _VITMATTE = "ViTMatte: MIT (code), Apache-2.0 (weights)."
 _MEMATTE = "MEMatte: MIT."
+_BIREFNET = "BiRefNet: MIT."
+_RVM = "Robust Video Matting: GPL-3.0 (the same licence as Sammie)."
+_MODNET = "MODNet: Apache-2.0."
+_RMBG = ("BRIA RMBG-1.4 licence: non-commercial use only; commercial use needs a paid licence "
+         "from BRIA.")
 _MATANY = "S-Lab License 1.0: non-commercial use only."
 _VIDEOMAMA = ("VideoMaMa: CC BY-NC 4.0 (non-commercial); its Stable Video Diffusion weights are under "
               "the Stability AI Community License.")
@@ -42,6 +47,16 @@ MODELS = (
                  note="Finest edges; slowest, needs ~32 GB VRAM (streams from RAM on smaller GPUs)."),
     MattingModel("CorridorKey", COMMERCIAL, _CK,
                  note="Built for green/blue screen; also predicts the clean foreground colour."),
+    MattingModel("BiRefNet", COMMERCIAL, _BIREFNET,
+                 note="Per-frame, any subject; steered by the SAM mask. 1024 px model."),
+    MattingModel("BiRefNet HR", COMMERCIAL, _BIREFNET,
+                 note="Per-frame, any subject; steered by the SAM mask. 2048 px model, finer detail."),
+    MattingModel("RVM", COMMERCIAL, _RVM, label="RVM MobileNetV3",
+                 note="Robust Video Matting: video model for people, fast; steered by the SAM mask."),
+    MattingModel("RVM ResNet50", COMMERCIAL, _RVM,
+                 note="Robust Video Matting: video model for people; steered by the SAM mask."),
+    MattingModel("MODNet", COMMERCIAL, _MODNET,
+                 note="Per-frame portrait (people) model, very fast; steered by the SAM mask."),
     MattingModel("ViTMatte Small", COMMERCIAL, _VITMATTE, note="Per-frame, trimap from the SAM mask."),
     MattingModel("ViTMatte Base", COMMERCIAL, _VITMATTE, note="Per-frame, trimap from the SAM mask."),
     MattingModel("MEMatte Small", COMMERCIAL, _MEMATTE, note="Per-frame, trimap from the SAM mask."),
@@ -50,9 +65,14 @@ MODELS = (
     MattingModel("MatAnyone", RESEARCH, _MATANY, note="Video matting with memory; fast."),
     MattingModel("MatAnyone2", RESEARCH, _MATANY, note="Video matting with memory; fast."),
     MattingModel("VideoMaMa", RESEARCH, _VIDEOMAMA, note="Higher quality but slower and uses more VRAM."),
+    MattingModel("RMBG-1.4", RESEARCH, _RMBG,
+                 note="BRIA background removal, per-frame, any subject; steered by the SAM mask."),
 )
 
 BY_ID = {m.id: m for m in MODELS}
+
+# Models that ignore the "Internal Resolution" setting (they size frames themselves).
+OWN_RESOLUTION = {"LTX Alpha", "BiRefNet", "BiRefNet HR", "RVM", "RVM ResNet50", "MODNet", "RMBG-1.4"}
 
 
 def tooltip(model_id):

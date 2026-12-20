@@ -1438,7 +1438,77 @@ class VideoMaMaManager(MattingManager):
 # ---------------------------------------------------------------------------
 
 
-class LTXAlphaManager(MattingManager):
+class MaskSteeredMattingManager(MattingManager):
+    """
+    Base for matting models that take no mask (LTX Alpha, BiRefNet, MODNet, RVM, RMBG).
+
+    Each SAM mask is grown and feathered; the frame is cropped to the subject over the whole
+    range, premultiplied by that soft mask onto black, and the model mattes what is left.
+    The result is clamped to the grown selection, so other objects never leak in.
+    """
+
+    GROW_PCT = 15.0     # mask dilation, % of the subject's short side
+    FEATHER_PCT = 2.0   # gaussian feather sigma, % of the subject's short side
+
+    def _load_mask(self, frame_num, object_id, combine_ids, shape):
+        """Binary SAM2 mask (with segmentation postprocessing), union for combined mode."""
+        ids = combine_ids if combine_ids else [object_id]
+        union = None
+        for oid in ids:
+            m = cv2.imread(os.path.join(core.mask_dir, f"{frame_num:05d}", f"{oid}.png"), cv2.IMREAD_GRAYSCALE)
+            if m is not None:
+                union = m if union is None else np.maximum(union, m)
+        if union is None:
+            return np.zeros(shape, np.uint8)
+        return core.apply_mask_postprocessing(union)
+
+    def _subject_region(self, start_frame, end_frame, object_id, combine_ids, full_w, full_h):
+        """Grow/feather sizes and the crop rect, from the union of masks over the range."""
+        x1 = y1 = None
+        for frame_num in range(start_frame, end_frame + 1):
+            m = self._load_mask(frame_num, object_id, combine_ids, (full_h, full_w))
+            ys, xs = np.nonzero(m > 127)
+            if len(xs) == 0:
+                continue
+            if x1 is None:
+                x1, y1, x2, y2 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+            else:
+                x1, y1 = min(x1, xs.min()), min(y1, ys.min())
+                x2, y2 = max(x2, xs.max() + 1), max(y2, ys.max() + 1)
+        if x1 is None:
+            return None
+        subject = min(x2 - x1, y2 - y1)
+        grow_px = max(1, int(round(subject * self.GROW_PCT / 100)))
+        sigma = max(0.5, subject * self.FEATHER_PCT / 100)
+        pad = grow_px + int(np.ceil(3 * sigma)) + 8
+        crop = (max(0, x1 - pad), max(0, y1 - pad), min(full_w, x2 + pad), min(full_h, y2 + pad))
+        return grow_px, sigma, crop
+
+    @staticmethod
+    def _working_size(crop_w, crop_h, res):
+        """Scale the crop's short side to res (0 = native, never upscale), then pad to /32."""
+        scale = 1.0 if res <= 0 else min(1.0, res / min(crop_w, crop_h))
+        w = max(32, int(round(crop_w * scale)))
+        h = max(32, int(round(crop_h * scale)))
+        return w, h, ((w + 31) // 32) * 32, ((h + 31) // 32) * 32
+
+    @staticmethod
+    def _soft_grown(mask, grow_px, sigma):
+        """Grow a binary mask by grow_px (distance transform, O(N)), then feather it."""
+        dist = cv2.distanceTransform((mask <= 127).astype(np.uint8), cv2.DIST_L2, 5)
+        return cv2.GaussianBlur((dist <= grow_px).astype(np.float32), (0, 0), sigma)
+
+    @staticmethod
+    def _write_matte(alpha, frame_num, object_id, crop, full_w, full_h):
+        x1, y1, x2, y2 = crop
+        full = np.zeros((full_h, full_w), np.uint8)
+        full[y1:y2, x1:x2] = (alpha * 255).round().clip(0, 255).astype(np.uint8)
+        path = os.path.join(core.matting_dir, f"{frame_num:05d}", f"{object_id}.png")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        cv2.imwrite(path, full)
+
+
+class LTXAlphaManager(MaskSteeredMattingManager):
     """
     Matting manager that uses LTX-2.5 IC-LoRA Alpha-Gen.
 
@@ -1449,8 +1519,6 @@ class LTXAlphaManager(MattingManager):
     """
 
     BACKEND = "ltx_alpha"
-    GROW_PCT = 15.0     # mask dilation, % of the subject's short side
-    FEATHER_PCT = 2.0   # gaussian feather sigma, % of the subject's short side
 
     def __init__(self):
         super().__init__()
@@ -1484,14 +1552,21 @@ class LTXAlphaManager(MattingManager):
             )
             return False
         device = self._prepare_device(load_to_cpu)
-        missing = missing_files(fp8=fp8_supported(device))
-        if missing and fp8_supported(device):
-            # The prebuilt fp8 files exist only for NVIDIA; other GPUs need the bf16 build (README)
-            specs = [s for s in MODEL_GROUPS["ltx_alpha_fp8"]
+        quality = get_settings_manager().get_session_setting("ltx_quality", "distilled")
+        fp8 = fp8_supported(device)
+        missing = missing_files(fp8=fp8, quality=quality)
+        # The prebuilt fp8 files exist only for NVIDIA; other GPUs need the bf16 build (README).
+        # Full quality downloads Lightricks' own bf16 files, which every GPU can use.
+        if missing and (fp8 or quality == "full"):
+            groups = (["ltx_alpha_full"] if quality == "full" else []) + ["ltx_alpha_fp8"]
+            candidates = [s for g in groups for s in MODEL_GROUPS[g]]
+            if quality == "full":
+                candidates = [s for s in candidates if "distilled" not in s.filename]
+            specs = [s for s in candidates
                      if any(s.filename in m for m in missing) or s.filename == "LICENSE-2_x"]
             if not ensure_models(specs, parent=parent_window, title="LTX Alpha models", confirm=True):
                 return False
-            missing = missing_files(fp8=True)
+            missing = missing_files(fp8=fp8, quality=quality)
         if missing:
             QMessageBox.warning(
                 parent_window,
@@ -1503,7 +1578,7 @@ class LTXAlphaManager(MattingManager):
             return False
 
         try:
-            self.pipeline = LTXAlphaPipeline(device)
+            self.pipeline = LTXAlphaPipeline(device, quality=quality)
         except Exception as e:
             print(f"Error loading LTX Alpha pipeline: {e}")
             self.pipeline = None
@@ -1511,7 +1586,7 @@ class LTXAlphaManager(MattingManager):
 
         settings_mgr = get_settings_manager()
         print(
-            f"Loaded LTX Alpha to {device} (offload={self.pipeline.offload.name}, "
+            f"Loaded LTX Alpha ({quality}) to {device} (offload={self.pipeline.offload.name}, "
             f"cache_weights={self.pipeline.cache_weights}) with res={settings_mgr.get_session_setting('ltx_res', 736)}, "
             f"batch={settings_mgr.get_session_setting('ltx_chunk', 97)}, "
             f"overlap={settings_mgr.get_session_setting('ltx_overlap', 8)}"
@@ -1614,54 +1689,6 @@ class LTXAlphaManager(MattingManager):
             else:
                 windows.append((pos, pos + batch_size))
         return windows
-
-    def _load_mask(self, frame_num, object_id, combine_ids, shape):
-        """Binary SAM2 mask (with segmentation postprocessing), union for combined mode."""
-        ids = combine_ids if combine_ids else [object_id]
-        union = None
-        for oid in ids:
-            m = cv2.imread(os.path.join(core.mask_dir, f"{frame_num:05d}", f"{oid}.png"), cv2.IMREAD_GRAYSCALE)
-            if m is not None:
-                union = m if union is None else np.maximum(union, m)
-        if union is None:
-            return np.zeros(shape, np.uint8)
-        return core.apply_mask_postprocessing(union)
-
-    def _subject_region(self, start_frame, end_frame, object_id, combine_ids, full_w, full_h):
-        """Grow/feather sizes and the crop rect, from the union of masks over the range."""
-        x1 = y1 = None
-        for frame_num in range(start_frame, end_frame + 1):
-            m = self._load_mask(frame_num, object_id, combine_ids, (full_h, full_w))
-            ys, xs = np.nonzero(m > 127)
-            if len(xs) == 0:
-                continue
-            if x1 is None:
-                x1, y1, x2, y2 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
-            else:
-                x1, y1 = min(x1, xs.min()), min(y1, ys.min())
-                x2, y2 = max(x2, xs.max() + 1), max(y2, ys.max() + 1)
-        if x1 is None:
-            return None
-        subject = min(x2 - x1, y2 - y1)
-        grow_px = max(1, int(round(subject * self.GROW_PCT / 100)))
-        sigma = max(0.5, subject * self.FEATHER_PCT / 100)
-        pad = grow_px + int(np.ceil(3 * sigma)) + 8
-        crop = (max(0, x1 - pad), max(0, y1 - pad), min(full_w, x2 + pad), min(full_h, y2 + pad))
-        return grow_px, sigma, crop
-
-    @staticmethod
-    def _working_size(crop_w, crop_h, res):
-        """Scale the crop's short side to res (0 = native, never upscale), then pad to /32."""
-        scale = 1.0 if res <= 0 else min(1.0, res / min(crop_w, crop_h))
-        w = max(32, int(round(crop_w * scale)))
-        h = max(32, int(round(crop_h * scale)))
-        return w, h, ((w + 31) // 32) * 32, ((h + 31) // 32) * 32
-
-    @staticmethod
-    def _soft_grown(mask, grow_px, sigma):
-        """Grow a binary mask by grow_px (distance transform, O(N)), then feather it."""
-        dist = cv2.distanceTransform((mask <= 127).astype(np.uint8), cv2.DIST_L2, 5)
-        return cv2.GaussianBlur((dist <= grow_px).astype(np.float32), (0, 0), sigma)
 
     def _process_object(self, object_id, start_frame, end_frame, windows, overlap, progress_dialog,
                         pbar, operations_completed, total_operations, parent_window, combine_ids=None):
@@ -1775,14 +1802,6 @@ class LTXAlphaManager(MattingManager):
 
         return batches_completed
 
-    @staticmethod
-    def _write_matte(alpha, frame_num, object_id, crop, full_w, full_h):
-        x1, y1, x2, y2 = crop
-        full = np.zeros((full_h, full_w), np.uint8)
-        full[y1:y2, x1:x2] = (alpha * 255).round().clip(0, 255).astype(np.uint8)
-        path = os.path.join(core.matting_dir, f"{frame_num:05d}", f"{object_id}.png")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        cv2.imwrite(path, full)
 
 
 # ---------------------------------------------------------------------------
@@ -2367,4 +2386,8 @@ def create_matting_manager() -> MattingManager:
         return ViTMatteManager()
     if matting_model.startswith("MEMatte"):
         return MEMatteManager()
+    from sammie.matting_extra import MANAGERS  # imports this module, so not at the top
+
+    if matting_model in MANAGERS:
+        return MANAGERS[matting_model]()
     return MatAnyManager()

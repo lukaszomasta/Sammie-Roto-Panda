@@ -451,6 +451,16 @@ class MattingTab(QWidget):
         self.chunk_combo.setVisible(False)
 
         # LTX Alpha settings (only shown for LTX Alpha)
+        self.ltx_quality_label = QLabel("LTX Quality:")
+        self.ltx_quality_combo = QComboBox()
+        self.ltx_quality_combo.addItem("Distilled (fast)", "distilled")
+        self.ltx_quality_combo.addItem("Full (about 4x slower)", "full")
+        self.ltx_quality_combo.setToolTip(
+            "Distilled: LTX-2.5 distilled model, 8 denoising steps.\n"
+            "Full: the non-distilled LTX-2.5 model with upstream's alpha-gen settings, about 30 steps.\n"
+            "Full needs its own 39 GiB transformer (Lightricks/LTX-2.5, gated), offered for download\n"
+            "the first time; tools/build_ltx_fp8_fused.py --quality full makes a smaller, faster-loading copy."
+        )
         self.ltx_res_label = QLabel("LTX Resolution:")
         self.ltx_res_combo = QComboBox()
         self.ltx_res_combo.addItems(["576", "736", "1088", "Full"])
@@ -471,6 +481,7 @@ class MattingTab(QWidget):
         self.ltx_overlap_combo.addItems(["0", "2", "4", "8", "16"])
         self.ltx_overlap_combo.setToolTip("Frames shared and crossfaded between consecutive batches.\n0 = no blending (hard cut between batches).")
         self._ltx_widgets = (
+            self.ltx_quality_label, self.ltx_quality_combo,
             self.ltx_res_label, self.ltx_res_combo, self.ltx_chunk_label,
             self.ltx_chunk_combo, self.ltx_overlap_label, self.ltx_overlap_combo,
         )
@@ -536,6 +547,9 @@ class MattingTab(QWidget):
         )
         self.combined_mask_checkbox.toggled.connect(lambda checked: self.matting_object_combo.setEnabled(not checked))
         self.matting_object_combo.currentIndexChanged.connect(self._save_matting_object)
+        self.ltx_quality_combo.currentIndexChanged.connect(
+            lambda _i: settings_mgr.set_session_setting("ltx_quality", self.ltx_quality_combo.currentData())
+        )
         self.ltx_res_combo.currentTextChanged.connect(
             lambda v: settings_mgr.set_session_setting("ltx_res", 0 if v == "Full" else int(v))
         )
@@ -576,6 +590,7 @@ class MattingTab(QWidget):
         processing_layout.addLayout(overlap_layout)
         processing_layout.addLayout(chunk_layout)
         for label, combo in (
+            (self.ltx_quality_label, self.ltx_quality_combo),
             (self.ltx_res_label, self.ltx_res_combo),
             (self.ltx_chunk_label, self.ltx_chunk_combo),
             (self.ltx_overlap_label, self.ltx_overlap_combo),
@@ -741,8 +756,9 @@ class MattingTab(QWidget):
             widget.setVisible(is_ltx)
         for widget in self._ck_widgets:
             widget.setVisible(model == "CorridorKey")
-        self.res_label.setVisible(not is_ltx)
-        self.matany_res_combo.setVisible(not is_ltx)
+        own_res = model in matting_catalog.OWN_RESOLUTION
+        self.res_label.setVisible(not own_res)
+        self.matany_res_combo.setVisible(not own_res)
 
     def _save_resolution_setting(self, value):
         """Save resolution combo box value to session settings"""
@@ -768,6 +784,8 @@ class MattingTab(QWidget):
         self._update_model_controls(self.matany_model_combo.currentData())
 
         # Load LTX Alpha values
+        quality_index = self.ltx_quality_combo.findData(settings_mgr.get_session_setting("ltx_quality", "distilled"))
+        self.ltx_quality_combo.setCurrentIndex(max(quality_index, 0))
         ltx_res = settings_mgr.get_session_setting("ltx_res", 736)
         self.ltx_res_combo.setCurrentText("Full" if ltx_res == 0 else str(ltx_res))
         self.ltx_chunk_combo.setCurrentText(str(settings_mgr.get_session_setting("ltx_chunk", 97)))

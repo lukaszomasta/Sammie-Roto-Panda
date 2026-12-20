@@ -15,6 +15,7 @@ import contextlib
 import gc
 import json
 import os
+import warnings
 
 import av
 import numpy as np
@@ -32,6 +33,16 @@ FUSED_FP8 = "ltx-2.5-22b-distilled-alpha-gen-0.9-fp8-fused.safetensors"
 # The same weights expanded to bf16 (tools/build_ltx_bf16_fused.py, exact) for GPUs without
 # fp8 support such as Apple Silicon; preferred there over TRANSFORMER + LORA.
 FUSED_BF16 = "ltx-2.5-22b-distilled-alpha-gen-0.9-bf16-fused.safetensors"
+# "Full" quality: the non-distilled (dev) transformer, run by ltx_pipelines.alpha_gen with
+# ~30 denoising steps instead of 8. Same LoRA, VAEs and empty-prompt cache.
+DEV_TRANSFORMER = "ltx-2.5-22b-dev-transformer-bf16.safetensors"
+FUSED_DEV_FP8 = "ltx-2.5-22b-dev-alpha-gen-0.9-fp8-fused.safetensors"
+FUSED_DEV_BF16 = "ltx-2.5-22b-dev-alpha-gen-0.9-bf16-fused.safetensors"
+# quality -> (transformer, fp8 fused build, bf16 fused build)
+QUALITIES = {
+    "distilled": (TRANSFORMER, FUSED_FP8, FUSED_BF16),
+    "full": (DEV_TRANSFORMER, FUSED_DEV_FP8, FUSED_DEV_BF16),
+}
 EMBED_CACHE = "empty_prompt_embeddings.safetensors"
 LEGACY_EMBED_CACHE = "empty_prompt_embeddings.pt"  # older builds; loaded with weights_only
 COMMON_FILES = (VIDEO_VAE, AUDIO_VAE, EMBED_CACHE)
@@ -58,8 +69,14 @@ def download_dir():
     return model_paths.target(LTX_SUBDIR)
 
 
-def has_fused(models_dir=None, fp8=True):
-    return os.path.exists(model_file(FUSED_FP8 if fp8 else FUSED_BF16, models_dir))
+def quality_files(quality="distilled"):
+    """(transformer, fp8 fused, bf16 fused) file names for "distilled" or "full"."""
+    return QUALITIES.get(quality, QUALITIES["distilled"])
+
+
+def has_fused(models_dir=None, fp8=True, quality="distilled"):
+    _, fused_fp8, fused_bf16 = quality_files(quality)
+    return os.path.exists(model_file(fused_fp8 if fp8 else fused_bf16, models_dir))
 
 
 def fp8_supported(device):
@@ -70,11 +87,23 @@ def fp8_supported(device):
     return torch.device(device).type == "cuda"
 
 
+LTX_CODE_VERSION = "1.6.3"
+
+
 def missing_code():
-    """LTX-2 packages that are not importable (installed separately, see README)."""
+    """LTX-2 packages that are not importable, or too old (installed separately, see README)."""
     import importlib.util
 
-    return [m for m in ("ltx_core", "ltx_pipelines") if importlib.util.find_spec(m) is None]
+    missing = [m for m in ("ltx_core", "ltx_pipelines") if importlib.util.find_spec(m) is None]
+    if missing:
+        return missing
+    # ltx_core.loader.placement and ltx_pipelines.alpha_gen exist from v1.6 on.
+    try:
+        old = (importlib.util.find_spec("ltx_core.loader.placement") is None
+               or importlib.util.find_spec("ltx_pipelines.alpha_gen") is None)
+    except ImportError:
+        old = True
+    return [f"ltx_core / ltx_pipelines older than v{LTX_CODE_VERSION}"] if old else []
 
 
 def embed_cache_path(models_dir=None):
@@ -84,17 +113,18 @@ def embed_cache_path(models_dir=None):
     return legacy if not os.path.exists(path) and os.path.exists(legacy) else path
 
 
-def missing_files(models_dir=None, fp8=True):
+def missing_files(models_dir=None, fp8=True, quality="distilled"):
     """Files still needed; with fp8=False (non-NVIDIA GPUs) the bf16 fused build is used."""
-    fused = FUSED_FP8 if fp8 else FUSED_BF16
-    needed = COMMON_FILES + ((fused,) if has_fused(models_dir, fp8) else (TRANSFORMER, LORA))
+    transformer, fused_fp8, fused_bf16 = quality_files(quality)
+    fused = fused_fp8 if fp8 else fused_bf16
+    needed = COMMON_FILES + ((fused,) if has_fused(models_dir, fp8, quality) else (transformer, LORA))
     missing = [f for f in needed if not os.path.exists(model_file(f, models_dir))]
     if EMBED_CACHE in missing and os.path.exists(embed_cache_path(models_dir)):
         missing.remove(EMBED_CACHE)
-    if TRANSFORMER in missing:
-        hint = "" if fp8 or not has_fused(models_dir) else (
-            f"; make it from {FUSED_FP8} with tools/build_ltx_bf16_fused.py")
-        missing[missing.index(TRANSFORMER)] = f"{fused} (or {TRANSFORMER} + {LORA}){hint}"
+    if transformer in missing:
+        hint = "" if fp8 or not has_fused(models_dir, True, quality) else (
+            f"; make it from {fused_fp8} with tools/build_ltx_bf16_fused.py --quality {quality}")
+        missing[missing.index(transformer)] = f"{fused} (or {transformer} + {LORA}){hint}"
         if LORA in missing:
             missing.remove(LORA)
     return missing
@@ -203,10 +233,12 @@ def _to_alpha(tensors):
 class LTXAlphaPipeline:
     """Loads the Alpha-Gen pipeline once; `run` mattes one 8n+1-frame batch."""
 
-    def __init__(self, device, models_dir=None):
+    def __init__(self, device, models_dir=None, quality="distilled"):
         from ltx_core.loader import LTXV_LORA_COMFY_RENAMING_MAP, LoraPathStrengthAndSDOps
         from ltx_core.loader.registry import ModelRegistry
+        from ltx_core.loader.placement import Placement, RetentionPolicy
         from ltx_core.quantization.fp8_cast import build_policy
+        import ltx_pipelines.alpha_gen as alpha_gen
         import ltx_pipelines.ic_lora as ic_lora
         from ltx_pipelines.utils.model_paths import ModelPaths
         from ltx_pipelines.utils.types import OffloadMode
@@ -217,11 +249,13 @@ class LTXAlphaPipeline:
         self.video_vae_path = path(VIDEO_VAE)
 
         fp8 = fp8_supported(self.device)
-        self.fused = has_fused(models_dir, fp8)
+        self.quality = quality if quality in QUALITIES else "distilled"
+        base, fused_fp8, fused_bf16 = quality_files(self.quality)
+        self.fused = has_fused(models_dir, fp8, self.quality)
         if self.fused:
-            transformer, loras = path(FUSED_FP8 if fp8 else FUSED_BF16), []
+            transformer, loras = path(fused_fp8 if fp8 else fused_bf16), []
         else:
-            transformer = path(TRANSFORMER)
+            transformer = path(base)
             loras = [LoraPathStrengthAndSDOps(path(LORA), 1.0, LTXV_LORA_COMFY_RENAMING_MAP)]
 
         if self.device.type == "cuda":
@@ -239,29 +273,52 @@ class LTXAlphaPipeline:
             and self.device.type != "mps"  # a RAM copy would double unified-memory use
             and _available_ram() > os.path.getsize(transformer) + _RAM_HEADROOM
         )
-        registry = ModelRegistry(cache_models=True, cache_weights=cache_weights)
+        # LTX-2 1.6: weights are kept wherever the placement policy puts them; "clean" units
+        # in CPU RAM is what cache_weights=True did before.
+        policy = RetentionPolicy(clean=Placement(torch.device("cpu"))) if cache_weights else RetentionPolicy()
+        registry = ModelRegistry(cache_models=True, placement_policy=policy)
 
-        # ICLoraPipeline builds a Gemma PromptEncoder in __init__; swap in the cached
+        # Both pipelines build a Gemma PromptEncoder in __init__; swap in the cached
         # empty-prompt encoder so no text encoder path is needed at all.
         cached = _CachedPromptEncoder(os.path.abspath(embed_cache_path(models_dir)), self.device)
-        original = ic_lora.PromptEncoder
-        ic_lora.PromptEncoder = lambda *a, **k: cached
+        module = alpha_gen if self.quality == "full" else ic_lora
+        original = module.PromptEncoder
+        module.PromptEncoder = lambda *a, **k: cached
+        model_paths = ModelPaths.from_split(
+            transformer_path=transformer,
+            video_vae_path=path(VIDEO_VAE),
+            audio_vae_path=path(AUDIO_VAE),
+        )
+        quantization = build_policy(transformer) if fp8 else None
         try:
-            self.pipeline = ic_lora.ICLoraPipeline(
-                model_paths=ModelPaths.from_split(
-                    transformer_path=transformer,
-                    video_vae_path=path(VIDEO_VAE),
-                    audio_vae_path=path(AUDIO_VAE),
-                ),
-                spatial_upsampler_path="",  # stage 2 is always skipped
-                loras=loras,
-                device=self.device,
-                quantization=build_policy(transformer) if fp8 else None,
-                registry=registry,
-                offload_mode=self.offload,
-            )
+            if self.quality == "full":
+                # Upstream's alpha-gen recipe: one stage on the full model, CFG 1 (so the
+                # negative prompt has no effect), STG off, rescale 0.7.
+                from ltx_pipelines.utils.constants import detect_params
+                from ltx_core.components.guiders import MultiModalGuiderParams
+
+                self.pipeline = alpha_gen.AlphaGenPipeline(
+                    model_paths=model_paths,
+                    loras=loras,
+                    device=self.device,
+                    quantization=quantization,
+                    registry=registry,
+                    offload_mode=self.offload,
+                )
+                self.steps = detect_params(transformer).num_inference_steps
+                self.guider = alpha_gen.alpha_gen_guider_params(MultiModalGuiderParams(), cfg_scale=1.0)
+            else:
+                self.pipeline = ic_lora.ICLoraPipeline(
+                    model_paths=model_paths,
+                    spatial_upsampler_path="",  # stage 2 is always skipped
+                    loras=loras,
+                    device=self.device,
+                    quantization=quantization,
+                    registry=registry,
+                    offload_mode=self.offload,
+                )
         finally:
-            ic_lora.PromptEncoder = original
+            module.PromptEncoder = original
         if self.fused:
             # The pipeline reads the reference scale from LoRA metadata; with the LoRA
             # fused in, take it from the fused checkpoint's build record instead.
@@ -309,19 +366,38 @@ class LTXAlphaPipeline:
         _write_reference_video(frames_rgb, ref_path, fps)
         try:
             with _step_hook(step_callback), _no_fp16_autocast(self.device):
-                # Stage 1 renders at half the requested size, so ask for 2x.
-                result = self.pipeline(
-                    prompt="",
-                    seed=seed,
-                    height=h * 2,
-                    width=w * 2,
-                    num_frames=n,
-                    frame_rate=float(fps),
-                    images=[],
-                    video_conditioning=[(ref_path, 1.0)],
-                    tiling_config=tiling,
-                    skip_stage_2=True,
-                )
+                if self.quality == "full":
+                    # One stage at the requested size. The guider's rescale runs over the
+                    # (unused, empty) audio channel too and warns about std() of one value.
+                    warnings.filterwarnings("ignore", message=r"std\(\): degrees of freedom")
+                    result = self.pipeline(
+                        prompt="",
+                        negative_prompt="",
+                        seed=seed,
+                        height=h,
+                        width=w,
+                        num_frames=n,
+                        frame_rate=float(fps),
+                        num_inference_steps=self.steps,
+                        video_guider_params=self.guider,
+                        images=[],
+                        video_conditioning=[(ref_path, 1.0)],
+                        tiling_config=tiling,
+                    )
+                else:
+                    # Stage 1 renders at half the requested size, so ask for 2x.
+                    result = self.pipeline(
+                        prompt="",
+                        seed=seed,
+                        height=h * 2,
+                        width=w * 2,
+                        num_frames=n,
+                        frame_rate=float(fps),
+                        images=[],
+                        video_conditioning=[(ref_path, 1.0)],
+                        tiling_config=tiling,
+                        skip_stage_2=True,
+                    )
                 alphas = _to_alpha(result.video)
         finally:
             if os.path.exists(ref_path):

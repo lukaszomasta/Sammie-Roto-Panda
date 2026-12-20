@@ -120,7 +120,7 @@ fi
 echo
 read -r -p "Install Lightricks' LTX-2 code for LTX Alpha matting (LTX-2 Community License)? [y/N] " LTX_ANSWER
 if [[ "$LTX_ANSWER" =~ ^[Yy]$ ]]; then
-    LTX_REF="be6d6d0a69d11a0a399c462ed92606692e5f8697"
+    LTX_REF="c3a7efb18256cba2d76cc32f5b47811d7c9ad642"
     # --no-deps: their dependencies are in requirements.txt, and letting pip resolve
     # torchaudio from PyPI could replace the CUDA build of torch.
     pip3 install --no-deps \

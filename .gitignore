@@ -49,3 +49,6 @@ CLAUDE.md
 
 # Per-machine model locations (see model_paths.yaml.example)
 model_paths.yaml
+
+# Code folders replaced by an update (kept once)
+*.previous/

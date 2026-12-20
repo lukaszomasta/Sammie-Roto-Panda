@@ -26,7 +26,7 @@ from safetensors import safe_open
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from sammie.ltx_alpha import FUSED_BF16, FUSED_FP8, model_file
+from sammie.ltx_alpha import QUALITIES, model_file, quality_files
 
 _DTYPE_NAMES = {torch.bfloat16: "BF16", torch.float16: "F16", torch.float32: "F32", torch.int64: "I64",
                 torch.int32: "I32", torch.uint8: "U8", torch.bool: "BOOL"}
@@ -35,8 +35,13 @@ _ITEM_BYTES = {"BF16": 2, "F16": 2, "F32": 4, "I64": 8, "I32": 4, "U8": 1, "BOOL
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--dir", default=os.path.dirname(os.path.abspath(model_file(FUSED_FP8))))
+    p.add_argument("--quality", choices=sorted(QUALITIES), default="distilled",
+                   help="distilled (default) or full: which fp8 build to expand")
+    p.add_argument("--dir", default=None, help="folder with the fp8 build (default: where Sammie finds it)")
     args = p.parse_args()
+    _, FUSED_FP8, FUSED_BF16 = quality_files(args.quality)
+    if args.dir is None:
+        args.dir = os.path.dirname(os.path.abspath(model_file(FUSED_FP8)))
 
     src = os.path.join(args.dir, FUSED_FP8)
     dst = os.path.join(args.dir, FUSED_BF16)

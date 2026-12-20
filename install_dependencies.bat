@@ -69,7 +69,7 @@ rem --no-deps: its dependencies are in requirements.txt; pip must not swap the C
 echo.
 choice /C YN /N /M "Install Lightricks' LTX-2 code for LTX Alpha matting (needs git; LTX-2 Community License)? [Y/N]"
 if not errorlevel 2 (
-    "%PY%" -m pip install --no-deps "ltx-core @ git+https://github.com/Lightricks/LTX-2.git@be6d6d0a69d11a0a399c462ed92606692e5f8697#subdirectory=packages/ltx-core" "ltx-pipelines @ git+https://github.com/Lightricks/LTX-2.git@be6d6d0a69d11a0a399c462ed92606692e5f8697#subdirectory=packages/ltx-pipelines" %PIPFLAGS%
+    "%PY%" -m pip install --no-deps "ltx-core @ git+https://github.com/Lightricks/LTX-2.git@c3a7efb18256cba2d76cc32f5b47811d7c9ad642#subdirectory=packages/ltx-core" "ltx-pipelines @ git+https://github.com/Lightricks/LTX-2.git@c3a7efb18256cba2d76cc32f5b47811d7c9ad642#subdirectory=packages/ltx-pipelines" %PIPFLAGS%
 )
 
 rem CorridorKey 2.0 code (Corridor Key Licence, not part of this repository). NVIDIA GPUs only.

@@ -13,7 +13,7 @@ Output layout mirrors what ltx's fp8-cast policy produces at runtime:
 LoRA deltas, (B * strength) @ A as in ltx's fuse_loras, are added in fp32 before the
 single fp8 rounding. At runtime ltx rounds twice (fp8 cast, then fuse + re-round).
 
-usage: python_env/bin/python tools/build_ltx_fp8_fused.py
+usage: python_env/bin/python tools/build_ltx_fp8_fused.py [--quality full]
 """
 
 import argparse
@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from ltx_core.quantization.fp8_cast import _is_fp8_cast_linear  # same matcher the runtime uses
-from sammie.ltx_alpha import FUSED_FP8, LORA, TRANSFORMER, model_file
+from sammie.ltx_alpha import LORA, QUALITIES, model_file, quality_files
 
 PREFIX = "model.diffusion_model."
 LORA_PREFIX = "diffusion_model."
@@ -39,13 +39,20 @@ FP8_MAX = torch.finfo(torch.float8_e4m3fn).max
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--dir", default=os.path.dirname(os.path.abspath(model_file(TRANSFORMER))))
+    p.add_argument("--quality", choices=sorted(QUALITIES), default="distilled",
+                   help="distilled (default) or full: which transformer to fuse")
+    p.add_argument("--dir", default=None, help="folder with the transformer and LoRA (default: where Sammie finds them)")
     p.add_argument("--strength", type=float, default=1.0)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = p.parse_args()
+    TRANSFORMER, FUSED_FP8, _ = quality_files(args.quality)
+    if args.dir is None:
+        args.dir = os.path.dirname(os.path.abspath(model_file(TRANSFORMER)))
 
     src = os.path.join(args.dir, TRANSFORMER)
     lora_path = os.path.join(args.dir, LORA)
+    if not os.path.exists(lora_path):
+        lora_path = os.path.abspath(model_file(LORA))
     dst = os.path.join(args.dir, FUSED_FP8)
     tmp = dst + ".part"
     device = torch.device(args.device)
