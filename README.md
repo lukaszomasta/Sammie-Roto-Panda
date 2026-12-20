@@ -4,6 +4,8 @@ A personal fork of [Sammie-Roto 2](https://github.com/Zarxrax/Sammie-Roto-2) by 
 
 > **Models are downloaded the first time you use them.** Sammie checks for each file and downloads only what is missing, after asking. A copy that already has every file in place (such as an offline or air-gapped install) never touches the network; the code is the same. SAM3 and LTX Alpha are gated on Hugging Face: request access on their pages and log in on the computer once (`hf auth login`, or set `HF_TOKEN`). MEMatte is only on Google Drive, so it has to be placed by hand. The [Models](#models) section lists every file and where it goes.
 
+> **Portable packages** for Linux, Windows and macOS (app + Python, nothing to install; models download on first use) are on Hugging Face: [lomasta/Sammie-Roto-Panda](https://huggingface.co/lomasta/Sammie-Roto-Panda).
+
 Tested on Rocky Linux with NVIDIA GPUs (RTX 4060 8 GB and RTX 5000 32 GB, CUDA 13.0, PyTorch 2.10), on Windows with an NVIDIA GPU, and on Apple Silicon Macs.
 
 ## What's new
